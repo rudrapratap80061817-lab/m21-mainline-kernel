@@ -52,10 +52,61 @@ jobs:
             sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
           cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
           sed -i 's/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER,/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER | EXYNOS_UFS_OPT_UFSPR_SECURE | EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR,/' drivers/ufs/host/ufs-exynos.c
-          sed -i 's/\.pre_link\t\t= exynos7_ufs_pre_link,/.pre_link\t\t= exynosauto_ufs_pre_link,/' drivers/ufs/host/ufs-exynos.c
-          sed -i 's/\.post_link\t\t= exynos7_ufs_post_link,/.post_link\t\t= NULL,/' drivers/ufs/host/ufs-exynos.c
-          sed -i 's/\.pre_pwr_change\t\t= exynos7_ufs_pre_pwr_change,/.pre_pwr_change\t\t= exynosauto_ufs_pre_pwr_change,/' drivers/ufs/host/ufs-exynos.c
-          sed -i 's/\.post_pwr_change\t= exynos7_ufs_post_pwr_change,/.post_pwr_change\t= NULL,/' drivers/ufs/host/ufs-exynos.c
+          python3 - << 'UFS9611EOF'
+          f = 'drivers/ufs/host/ufs-exynos.c'
+          s = open(f).read()
+          anchor = 'static const struct exynos_ufs_drv_data exynos_ufs_drvs = {'
+          assert anchor in s, 'exynos_ufs_drvs anchor missing'
+          code = '''static int exynos9611_ufs_pre_link(struct exynos_ufs *ufs)
+          {
+          \tstruct ufs_hba *hba = ufs->hba;
+          \tu32 prd = ufs->mclk_rate ? DIV_ROUND_UP(NSEC_PER_SEC, ufs->mclk_rate) : 6;
+          \tdev_info(hba->dev, "exynos9611_ufs_pre_link: mclk=%lu prd=%u\\n", ufs->mclk_rate, prd);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x9514), prd);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x40);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x12, 4), prd);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0xAA, 0), prd);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x5C, 4), 0x38);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x0F, 4), 0x0);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x65, 4), 0x01);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x69, 4), 0x1);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x21, 4), 0x0);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x22, 4), 0x0);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x84, 4), 0x1);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x04, 0), 0x1);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x8F, 0), 0x3E);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x0);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x9536), 0x4E20);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x9564), 0x2e820183);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x155E), 0x0);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x3000), 0x0);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x3001), 0x1);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x4021), 0x1);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x4020), 0x1);
+          \treturn 0;
+          }
+          static int exynos9611_ufs_post_link(struct exynos_ufs *ufs)
+          {
+          \tstruct ufs_hba *hba = ufs->hba;
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x9529), 0x1);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x15A4), 0xFA);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x9529), 0x0);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x40);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x35, 4), 0x05);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x73, 4), 0x01);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x41, 4), 0x02);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x42, 4), 0xAC);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x0);
+          \treturn 0;
+          }
+          '''
+          s = s.replace(anchor, code + '\n' + anchor, 1)
+          s = s.replace('.pre_link\t\t= exynos7_ufs_pre_link,', '.pre_link\t\t= exynos9611_ufs_pre_link,', 1)
+          s = s.replace('.post_link\t\t= exynos7_ufs_post_link,', '.post_link\t\t= exynos9611_ufs_post_link,', 1)
+          s = s.replace('.pre_pwr_change\t\t= exynos7_ufs_pre_pwr_change,', '.pre_pwr_change\t\t= exynosauto_ufs_pre_pwr_change,', 1)
+          s = s.replace('.post_pwr_change\t= exynos7_ufs_post_pwr_change,', '.post_pwr_change\t= NULL,', 1)
+          open(f, 'w').write(s)
+          UFS9611EOF
           python3 - << 'PYEOF'
           f = 'drivers/input/touchscreen/s6sy761.c'
           s = open(f).read()
