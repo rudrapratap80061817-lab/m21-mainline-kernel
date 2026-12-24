@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Samsung Galaxy M21 (SM-M215F / Exynos 9611) Mainline Device Tree
+ * Stage 2: Mali-G72 Panfrost GPU + UFS 2.1 Storage + USB2 DWC3 Gadget
  */
 
 /dts-v1/;
@@ -20,7 +21,7 @@
 		#size-cells = <1>;
 		ranges;
 
-		bootargs = "earlycon=simplefb,0xca000000,1080,2340 keep_bootcon initcall_debug loglevel=8 ignore_loglevel console=ttyGS0 console=tty0 clk_ignore_unused";
+		bootargs = "earlycon=simplefb,0xca000000,1080,2340 keep_bootcon pmos.debug-shell initcall_debug loglevel=8 ignore_loglevel rd.info console=ttyGS0 console=tty0 clk_ignore_unused";
 
 		framebuffer0: framebuffer@ca000000 {
 			compatible = "simple-framebuffer";
@@ -43,7 +44,7 @@
 
 	reserved-memory {
 		cont_splash_rmem: framebuffer@ca000000 {
-			reg = <0 0xca000000 (1080 * 2340 * 4)>;
+			reg = <0 0xca000000 0x9a4000>;
 			no-map;
 		};
 
@@ -55,6 +56,15 @@
 			ftrace-size = <0x80000>;
 			pmsg-size = <0x80000>;
 		};
+	};
+
+	ufs_fixed_vcc: regulator-ufs-vcc {
+		compatible = "regulator-fixed";
+		regulator-name = "ufs-vcc";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-boot-on;
+		regulator-always-on;
 	};
 
 	gpio-keys {
@@ -80,6 +90,48 @@
 			gpios = <&gpa1 7 GPIO_ACTIVE_LOW>;
 			wakeup-source;
 		};
+	};
+};
+
+&soc {
+	gpu: gpu@11500000 {
+		compatible = "arm,mali-bifrost";
+		reg = <0x11500000 0x5000>;
+		interrupts = <GIC_SPI 66 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 67 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 65 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "job", "mmu", "gpu";
+		clocks = <&cmu_g3d CLK_GOUT_CLK_G3D_G3D_CLK>;
+		clock-names = "core";
+	};
+
+	ufs_phy: ufs-phy@13524000 {
+		compatible = "samsung,exynos7-ufs-phy";
+		reg = <0x13524000 0x800>;
+		reg-names = "phy-pma";
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		#phy-cells = <0>;
+		clocks = <&oscclk>;
+		clock-names = "ref_clk";
+	};
+
+	ufs: ufs@13520000 {
+		compatible = "samsung,exynos7-ufs";
+		reg = <0x13520000 0x200>,
+		      <0x13521100 0x200>,
+		      <0x13510000 0x8000>,
+		      <0x13530000 0x100>;
+		reg-names = "hci", "vs_hci", "unipro", "ufsp";
+		interrupts = <GIC_SPI 157 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&cmu_fsys CLK_GOUT_FSYS_UFS_EMBD_ACLK>,
+			 <&cmu_fsys CLK_GOUT_FSYS_UFS_EMBD_CLK_UNIPRO>;
+		clock-names = "core_clk", "sclk_unipro_main";
+		pinctrl-names = "default";
+		pinctrl-0 = <&ufs_rst_n &ufs_refclk_out>;
+		phys = <&ufs_phy>;
+		phy-names = "ufs-phy";
+		vcc-supply = <&ufs_fixed_vcc>;
+		dma-coherent;
 	};
 };
 

@@ -41,7 +41,7 @@ jobs:
       - name: Apply Exynos9611 Patches & Add M21 DTS
         run: |
           cd linux
-          for p in ../pmos/packages/linux-samsung-exynos9610/000[1-9]*.patch ../pmos/packages/linux-samsung-exynos9610/001[0-3]*.patch; do
+          for p in ../pmos/packages/linux-samsung-exynos9610/000[1-9]*.patch ../pmos/packages/linux-samsung-exynos9610/001[0-3]*.patch ../pmos/packages/linux-samsung-exynos9610/001[6-7]*.patch; do
             echo "=== Applying $(basename "$p") ==="
             patch -p1 --forward --fuzz=3 < "$p"
           done
