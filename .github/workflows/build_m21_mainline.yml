@@ -58,7 +58,7 @@ jobs:
           export CCACHE_DIR="$HOME/.ccache"
           cd linux
           make ARCH=arm64 LLVM=1 defconfig m21_mainline.config
-          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT
+          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT --enable I2C_S3C2410 --enable TOUCHSCREEN_S6SY761
           make ARCH=arm64 LLVM=1 olddefconfig
           make -j$(nproc) ARCH=arm64 LLVM=1 CC="ccache clang" Image exynos/exynos9611-m21.dtb
           ls -lh arch/arm64/boot/Image arch/arm64/boot/dts/exynos/exynos9611-m21.dtb
