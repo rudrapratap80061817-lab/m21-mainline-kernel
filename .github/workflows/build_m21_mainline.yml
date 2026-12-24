@@ -52,6 +52,10 @@ jobs:
             sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
           cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
           sed -i 's/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER,/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER | EXYNOS_UFS_OPT_UFSPR_SECURE | EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR,/' drivers/ufs/host/ufs-exynos.c
+          sed -i 's/\.pre_link\t\t= exynos7_ufs_pre_link,/.pre_link\t\t= exynosauto_ufs_pre_link,/' drivers/ufs/host/ufs-exynos.c
+          sed -i 's/\.post_link\t\t= exynos7_ufs_post_link,/.post_link\t\t= NULL,/' drivers/ufs/host/ufs-exynos.c
+          sed -i 's/\.pre_pwr_change\t\t= exynos7_ufs_pre_pwr_change,/.pre_pwr_change\t\t= exynosauto_ufs_pre_pwr_change,/' drivers/ufs/host/ufs-exynos.c
+          sed -i 's/\.post_pwr_change\t= exynos7_ufs_post_pwr_change,/.post_pwr_change\t= NULL,/' drivers/ufs/host/ufs-exynos.c
           python3 - << 'PYEOF'
           f = 'drivers/input/touchscreen/s6sy761.c'
           s = open(f).read()
