@@ -109,7 +109,7 @@
 		compatible = "samsung,exynos7-ufs-phy";
 		reg = <0x13524000 0x800>;
 		reg-names = "phy-pma";
-		samsung,pmu-syscon = <&pmu_system_controller>;
+		samsung,pmu-syscon = <&pmu_system_controller 0x724>;
 		#phy-cells = <0>;
 		clocks = <&oscclk>, <&oscclk>, <&oscclk>, <&oscclk>;
 		clock-names = "tx0_symbol_clk", "rx0_symbol_clk", "rx1_symbol_clk", "ref_clk";
