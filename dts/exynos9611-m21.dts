@@ -111,8 +111,8 @@
 		reg-names = "phy-pma";
 		samsung,pmu-syscon = <&pmu_system_controller>;
 		#phy-cells = <0>;
-		clocks = <&oscclk>;
-		clock-names = "ref_clk";
+		clocks = <&oscclk>, <&oscclk>, <&oscclk>, <&oscclk>;
+		clock-names = "tx0_symbol_clk", "rx0_symbol_clk", "rx1_symbol_clk", "ref_clk";
 	};
 
 	ufs: ufs@13520000 {
