@@ -51,14 +51,14 @@ jobs:
           grep -q "exynos9611-m21.dtb" arch/arm64/boot/dts/exynos/Makefile || \
             sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
           cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
-          sed -i 's/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER,/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER | EXYNOS_UFS_OPT_UFSPR_SECURE,/' drivers/ufs/host/ufs-exynos.c
+          sed -i 's/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER,/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER | EXYNOS_UFS_OPT_UFSPR_SECURE | EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR,/' drivers/ufs/host/ufs-exynos.c
 
       - name: Compile Mainline Kernel Image & M21 DTB
         run: |
           export CCACHE_DIR="$HOME/.ccache"
           cd linux
           make ARCH=arm64 LLVM=1 defconfig m21_mainline.config
-          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE
+          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT
           make ARCH=arm64 LLVM=1 olddefconfig
           make -j$(nproc) ARCH=arm64 LLVM=1 CC="ccache clang" Image exynos/exynos9611-m21.dtb
           ls -lh arch/arm64/boot/Image arch/arm64/boot/dts/exynos/exynos9611-m21.dtb

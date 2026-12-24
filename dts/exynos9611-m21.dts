@@ -106,7 +106,7 @@
 	};
 
 	ufs_phy: ufs-phy@13524000 {
-		compatible = "samsung,exynos7-ufs-phy";
+		compatible = "samsung,exynosautov9-ufs-phy";
 		reg = <0x13524000 0x800>;
 		reg-names = "phy-pma";
 		samsung,pmu-syscon = <&pmu_system_controller 0x724>;
