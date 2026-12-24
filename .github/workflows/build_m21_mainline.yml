@@ -46,6 +46,8 @@ jobs:
             patch -p1 --forward --fuzz=3 < "$p"
           done
           cp ../dts/exynos9611-m21.dts arch/arm64/boot/dts/exynos/exynos9611-m21.dts
+          cp ../drivers/m21_decon_kick.c drivers/video/m21_decon_kick.c
+          grep -q m21_decon_kick.o drivers/video/Makefile || echo 'obj-y += m21_decon_kick.o' >> drivers/video/Makefile
           grep -q "exynos9611-m21.dtb" arch/arm64/boot/dts/exynos/Makefile || \
             sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
           cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
