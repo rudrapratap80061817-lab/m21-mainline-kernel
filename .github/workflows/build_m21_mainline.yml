@@ -52,7 +52,14 @@ jobs:
             sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
           cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
           sed -i 's/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER,/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER | EXYNOS_UFS_OPT_UFSPR_SECURE | EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR,/' drivers/ufs/host/ufs-exynos.c
-          python3 -c "f='drivers/input/touchscreen/s6sy761.c'; s=open(f).read(); old='\t\treturn -ENODEV;\n\t}\n\n\tret = i2c_smbus_read_byte_data'; new='\t\tdev_info(&sdata->client->dev, \"s6sy761: already booted ev=%02x b1=%02x\\n\", event, buffer[1]);\n\t}\n\n\tret = i2c_smbus_read_byte_data'; assert old in s; open(f,'w').write(s.replace(old,new,1))"
+          python3 - << 'PYEOF'
+          f = 'drivers/input/touchscreen/s6sy761.c'
+          s = open(f).read()
+          old = '\t\treturn -ENODEV;\n\t}\n\n\tret = i2c_smbus_read_byte_data'
+          new = '\t\tdev_info(&sdata->client->dev, "s6sy761: ev=%02x b1=%02x\\n", event, buffer[1]);\n\t}\n\n\tret = i2c_smbus_read_byte_data'
+          assert old in s, 's6sy761 pattern not found'
+          open(f, 'w').write(s.replace(old, new, 1))
+          PYEOF
 
       - name: Compile Mainline Kernel Image & M21 DTB
         run: |
