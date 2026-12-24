@@ -1,0 +1,105 @@
+name: Build M21 Mainline Linux 6.x/7.x Kernel
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout M21 Mainline Repo
+        uses: actions/checkout@v4
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev clang lld llvm ccache device-tree-compiler python3 curl git
+
+      - name: Setup ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: m21-mainline-ccache-${{ github.sha }}
+          restore-keys: |
+            m21-mainline-ccache-
+
+      - name: Fetch Exynos9610/9611 Patches, Mainline Linux & uniLoader
+        run: |
+          git clone --depth=1 https://github.com/bmk-mikufan/pmos-gta4xlwifi.git pmos
+          git clone --depth=1 https://github.com/ivoszbg/uniLoader.git uniLoader
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg
+          git clone --depth=1 https://github.com/jbeich/platform_external_avb.git avb
+          curl -L -o linux-for-next.tar.gz "https://git.kernel.org/pub/scm/linux/kernel/git/krzk/linux.git/snapshot/linux-for-next.tar.gz"
+          mkdir -p linux
+          tar -xzf linux-for-next.tar.gz -C linux --strip-components=1
+
+      - name: Apply Exynos9611 Patches & Add M21 DTS
+        run: |
+          cd linux
+          for p in ../pmos/packages/linux-samsung-exynos9610/00*.patch; do
+            echo "=== Applying $(basename "$p") ==="
+            patch -p1 --forward --fuzz=3 < "$p"
+          done
+          cp ../dts/exynos9611-m21.dts arch/arm64/boot/dts/exynos/exynos9611-m21.dts
+          grep -q "exynos9611-m21.dtb" arch/arm64/boot/dts/exynos/Makefile || \
+            sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
+          cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
+
+      - name: Compile Mainline Kernel Image & M21 DTB
+        run: |
+          export CCACHE_DIR="$HOME/.ccache"
+          cd linux
+          make ARCH=arm64 LLVM=1 defconfig m21_mainline.config
+          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE
+          make ARCH=arm64 LLVM=1 olddefconfig
+          make -j$(nproc) ARCH=arm64 LLVM=1 CC="ccache clang" Image exynos/exynos9611-m21.dtb
+          ls -lh arch/arm64/boot/Image arch/arm64/boot/dts/exynos/exynos9611-m21.dtb
+
+      - name: Build uniLoader Payload & Repack Samsung boot.img (59 MiB AVB)
+        run: |
+          mkdir -p uniLoader/blob
+          cp linux/arch/arm64/boot/Image uniLoader/blob/Image
+          cp linux/arch/arm64/boot/dts/exynos/exynos9611-m21.dtb uniLoader/blob/dtb
+          cp pmos/packages/uniloader-exynos9610/gta4xlwifi.initramfs uniLoader/blob/ramdisk
+          cd uniLoader
+          make ARCH=aarch64 LLVM=1 gta4xl_defconfig
+          make ARCH=aarch64 LLVM=1
+          ls -lh uniLoader
+          cd ..
+          dd if=/dev/zero of=empty_ramdisk.img bs=1 count=1
+          python3 mkbootimg/mkbootimg.py \
+            --header_version 2 \
+            --kernel uniLoader/uniLoader \
+            --ramdisk empty_ramdisk.img \
+            --dtb sboot/sboot_m21_stock.dtb \
+            --pagesize 2048 \
+            --base 0x10000000 \
+            --kernel_offset 0x00008000 \
+            --ramdisk_offset 0x01000000 \
+            --tags_offset 0x00000100 \
+            --dtb_offset 0x01f00000 \
+            --os_version 12.0.0 \
+            --os_patch_level 2023-11 \
+            --cmdline "console=tty0" \
+            -o m21-mainline-boot.img
+          python3 avb/avbtool.py add_hash_footer \
+            --image m21-mainline-boot.img \
+            --partition_name boot \
+            --partition_size 61865984
+          ls -la m21-mainline-boot.img
+          tail -c 64 m21-mainline-boot.img | strings | head -n 5
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v-mainline-m21-r${{ github.run_number }}"
+          gh release create "$TAG" m21-mainline-boot.img \
+            linux/arch/arm64/boot/dts/exynos/exynos9611-m21.dtb \
+            --title "M21 Mainline Linux 6.x/7.x Boot ($TAG)" \
+            --notes "Mainline Linux 6.x/7.x + uniLoader + 1080x2340 simplefb-earlycon + ramoops@0xf9d10000 for Samsung Galaxy M21 (SM-M215F)."
