@@ -52,6 +52,16 @@ jobs:
             sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
           cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
           sed -i 's/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER,/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER | EXYNOS_UFS_OPT_UFSPR_SECURE | EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR,/' drivers/ufs/host/ufs-exynos.c
+          python3 - << 'CLKUFSEOF'
+          f = 'drivers/clk/samsung/clk-exynos9610.c'
+          s = open(f).read()
+          i = s.index('DIV(CLK_DOUT_CMU_FSYS_MMC_EMBD')
+          end = s.index('),', i) + 2
+          div_line = '\n\tDIV(CLK_DOUT_CMU_FSYS_UFS_EMBD, "dout_cmu_fsys_ufs_embd", "gout_cmu_fsys_ufs_embd", CLK_CON_DIV_CLKCMU_FSYS_UFS_EMBD, 0, 4),'
+          if 'CLK_DOUT_CMU_FSYS_UFS_EMBD' not in s[i:end+200]:
+              s = s[:end] + div_line + s[end:]
+              open(f, 'w').write(s)
+          CLKUFSEOF
           python3 - << 'UFS9611EOF'
           f = 'drivers/ufs/host/ufs-exynos.c'
           s = open(f).read()
