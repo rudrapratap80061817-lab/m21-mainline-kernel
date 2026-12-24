@@ -123,6 +123,17 @@ jobs:
               assert old_u in us, 'exynos9611_ufs_pre_link not found'
               open(u, 'w').write(us.replace(old_u, new_u, 1))
           CLKUFSEOF
+          python3 - << 'PHY9611EOF'
+          import re
+          pf = 'drivers/phy/samsung/phy-exynosautov9-ufs.c'
+          ps = open(pf).read()
+          assert '0x06c, 0x18' in ps, '0x06c not found'
+          ps = ps.replace('0x06c, 0x18', '0x06c, 0x94', 1)
+          for bad in ['0x06d, 0x02', '0x042, 0x5d', '0x043, 0x80']:
+              ps = re.sub(r'^.*' + re.escape(bad) + r'.*\n', '', ps, flags=re.M)
+          ps = re.sub(r'(EXYNOSAUTOV9_EMBEDDED_COMBO_PHY_CDR_LOCK_STATUS\s+)0x5e', r'\g<1>0x7f', ps)
+          open(pf, 'w').write(ps)
+          PHY9611EOF
           python3 - << 'PYEOF'
           f = 'drivers/input/touchscreen/s6sy761.c'
           s = open(f).read()
