@@ -143,6 +143,7 @@
 		phys = <&ufs_phy>;
 		phy-names = "ufs-phy";
 		vcc-supply = <&ufs_fixed_vcc>;
+		samsung,sysreg = <&sysreg_fsys 0x1010>;
 		dma-coherent;
 	};
 
