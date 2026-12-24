@@ -159,10 +159,10 @@
 		#size-cells = <0>;
 
 		touchscreen@48 {
-			compatible = "samsung,s6sy761";
+			compatible = "melfas,mip4_ts";
 			reg = <0x48>;
 			interrupt-parent = <&gpa0>;
-			interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+			interrupts = <0 IRQ_TYPE_EDGE_FALLING>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&tsp_irq>;
 			avdd-supply = <&tsp_ldo_en>;
