@@ -357,7 +357,7 @@ jobs:
           export CCACHE_DIR="$HOME/.ccache"
           cd linux
           make ARCH=arm64 LLVM=1 defconfig m21_mainline.config
-          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT --enable I2C_S3C2410 --enable TOUCHSCREEN_MELFAS_MIP4 --enable BLK_DEV_SD --enable EFI_PARTITION --enable EXT4_FS --disable SCSI_UFS_CRYPTO
+          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT --enable I2C_S3C2410 --enable TOUCHSCREEN_MELFAS_MIP4 --enable BLK_DEV_SD --enable EFI_PARTITION --enable EXT4_FS --disable SCSI_UFS_CRYPTO --enable F2FS_FS --enable F2FS_FS_XATTR --enable F2FS_FS_POSIX_ACL --enable F2FS_FS_SECURITY --enable BLK_DEV_LOOP --enable EXT4_FS_POSIX_ACL --enable EXT4_FS_SECURITY --enable OVERLAY_FS --enable AUTOFS_FS --enable TMPFS_POSIX_ACL --enable TMPFS_XATTR --enable FUSE_FS --enable DEVTMPFS --enable DEVTMPFS_MOUNT --enable CGROUPS --enable CGROUP_BPF --enable BPF_SYSCALL --enable MEMCG --enable BLK_CGROUP --enable CGROUP_PIDS --enable CGROUP_SCHED --enable FAIR_GROUP_SCHED --enable FHANDLE --enable EPOLL --enable SIGNALFD --enable TIMERFD --enable INOTIFY_USER --enable FANOTIFY --enable SECCOMP --enable SECCOMP_FILTER --enable PSI --enable SWAP --enable ZRAM --enable ZRAM_BACKEND_LZ4 --enable CRYPTO_LZ4 --enable LZ4_COMPRESS --enable LZ4_DECOMPRESS --enable DRM_FBDEV_EMULATION --enable DRM_SIMPLEDRM --enable INPUT_EVDEV --enable VT --enable UNIX --enable INET --enable IPV6 --enable NETFILTER --enable USB_CONFIGFS --enable USB_CONFIGFS_RNDIS --enable USB_CONFIGFS_ECM --enable USB_ETH
           make ARCH=arm64 LLVM=1 olddefconfig
           make -j$(nproc) ARCH=arm64 LLVM=1 CC="ccache clang" Image exynos/exynos9611-m21.dtb
           ls -lh arch/arm64/boot/Image arch/arm64/boot/dts/exynos/exynos9611-m21.dtb
@@ -367,7 +367,65 @@ jobs:
           mkdir -p uniLoader/blob
           cp linux/arch/arm64/boot/Image uniLoader/blob/Image
           cp linux/arch/arm64/boot/dts/exynos/exynos9611-m21.dtb uniLoader/blob/dtb
-          cp pmos/packages/uniloader-exynos9610/gta4xlwifi.initramfs uniLoader/blob/ramdisk
+          # STAGE4_NIXOS_INITRAMFS: inject /init to mount /dev/sda32 (f2fs) -> /data/rootfs.img -> switch_root
+          rm -rf ramdisk_work && mkdir -p ramdisk_work
+          (
+            cd ramdisk_work
+            if file ../pmos/packages/uniloader-exynos9610/gta4xlwifi.initramfs | grep -qi gzip; then
+              gzip -dc ../pmos/packages/uniloader-exynos9610/gta4xlwifi.initramfs | cpio -idmu
+            else
+              cpio -idmu < ../pmos/packages/uniloader-exynos9610/gta4xlwifi.initramfs
+            fi
+            mv init init.pmos
+            cat << 'NIXINITEOF' > init
+#!/bin/sh
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+
+log() { echo "M21_STAGE4: $*" > /dev/kmsg 2>/dev/null; echo "M21_STAGE4: $*"; }
+fallback() {
+  log "FALLBACK: $*"
+  exec /init.pmos
+}
+
+log "Waiting for /dev/sda32 (userdata)..."
+i=0
+while [ ! -b /dev/sda32 ] && [ $i -lt 150 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
+[ -b /dev/sda32 ] || fallback "/dev/sda32 not found after 15s"
+
+mkdir -p /mnt/data /newroot
+log "Mounting /dev/sda32 (f2fs)..."
+mount -t f2fs -o rw,noatime /dev/sda32 /mnt/data 2>/dev/kmsg ||   mount -t ext4 -o rw,noatime /dev/sda32 /mnt/data 2>/dev/kmsg ||   fallback "failed to mount /dev/sda32"
+
+[ -f /mnt/data/rootfs.img ] || fallback "/mnt/data/rootfs.img missing"
+[ -b /dev/loop0 ] || mknod /dev/loop0 b 7 0
+
+log "Loop-mounting /mnt/data/rootfs.img..."
+losetup /dev/loop0 /mnt/data/rootfs.img 2>/dev/kmsg || fallback "losetup failed"
+mount -t ext4 -o rw,noatime /dev/loop0 /newroot 2>/dev/kmsg || fallback "mount rootfs.img failed"
+
+if [ ! -L /newroot/sbin/init ] && [ ! -x /newroot/sbin/init ]; then
+  fallback "/newroot/sbin/init missing"
+fi
+
+mkdir -p /newroot/mnt/data
+mount --move /mnt/data /newroot/mnt/data 2>/dev/null
+log "Switching root to NixOS (/sbin/init)!"
+mount --move /dev /newroot/dev 2>/dev/null
+umount /proc 2>/dev/null
+umount /sys 2>/dev/null
+exec switch_root /newroot /sbin/init
+fallback "switch_root failed"
+NIXINITEOF
+            chmod +x init
+            find . | cpio -H newc -o | gzip -9 > ../uniLoader/blob/ramdisk
+          )
+          ls -lh uniLoader/blob/ramdisk
           cd uniLoader
           make ARCH=aarch64 LLVM=1 gta4xl_defconfig
           make ARCH=aarch64 LLVM=1
