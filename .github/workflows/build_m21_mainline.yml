@@ -156,7 +156,7 @@ jobs:
           assert anc in s, 'exynos9611_ufs_pre_link missing'
           if 'exynos9611_ufs_drv_init' not in s:
               s = s.replace(anc, drv_fn + '\n' + anc, 1)
-          s = s.replace('.drv_init\t\t= exynosauto_ufs_drv_init,', '.drv_init\t\t= exynos9611_ufs_drv_init,\n\t.post_hce_enable\t= exynos9611_ufs_post_hce_enable,', 1)
+          s = s.replace('.drv_init\t\t= exynosauto_ufs_drv_init,\n\t.pre_link\t\t= exynos9611_ufs_pre_link,', '.drv_init\t\t= exynos9611_ufs_drv_init,\n\t.post_hce_enable\t= exynos9611_ufs_post_hce_enable,\n\t.pre_link\t\t= exynos9611_ufs_pre_link,', 1)
           s = s.replace('UFSHCI_QUIRK_BROKEN_HCE |\n', '', 1)
           s = s.replace('EXYNOS_UFS_OPT_HAS_APB_CLK_CTRL |\n', 'EXYNOS_UFS_OPT_TIMER_TICK_SELECT |\n', 1)
           old_phy = 'ret = phy_power_on(generic_phy);\n\tif (ret)\n\t\tgoto out_exit_phy;'
