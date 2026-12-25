@@ -168,6 +168,57 @@ jobs:
               s = s.replace(old_log, new_log, 1)
           open(f, 'w').write(s)
           UFS9611V2EOF
+          python3 - << 'UFS9611V3EOF'
+          f = 'drivers/ufs/host/ufs-exynos.c'
+          s = open(f).read()
+          # Fix #1a: Exact integer floor UNIPRO_MCLK_PERIOD (6, not 7)
+          s = s.replace('DIV_ROUND_UP(NSEC_PER_SEC, ufs->mclk_rate) : 6;', '(u32)(1000000000UL / ufs->mclk_rate) : 6;', 1)
+          # Fix #1b: Add Lane 1 PCS calibration + UECPA/UECDL diagnostic
+          old_pcs = 'ufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x0);'
+          lane1 = (
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x12, 5), prd);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0xAA, 1), prd);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x5C, 5), 0x38);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x0F, 5), 0x0);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x65, 5), 0x01);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x69, 5), 0x1);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x21, 5), 0x0);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x22, 5), 0x0);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x84, 5), 0x1);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x04, 1), 0x1);\n\t'
+              'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x8F, 1), 0x3E);\n\t'
+          )
+          assert old_pcs in s, 'old_pcs missing'
+          s = s.replace(old_pcs, lane1 + old_pcs, 1)
+          # Fix #1c: Add 5ms tRST_HIGH settle wait after UFS_RST_N=1
+          old_rst = 'hci_writel(ufs, 1 << 0, HCI_GPIO_OUT);'
+          assert old_rst in s, 'HCI_GPIO_OUT reset missing'
+          s = s.replace(old_rst, old_rst + '\n\tmdelay(5);', 1)
+          # Fix #2: Full Exynos 9611 HS-Gear3 pre_pwr_change (DL + PA + APB)
+          pwr_fn = '''static int exynos9611_ufs_pre_pwr_change(struct exynos_ufs *ufs, struct ufs_pa_layer_attr *pwr)
+          {
+          \tstruct ufs_hba *hba = ufs->hba;
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x2041), 8064);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x2042), 28224);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x2043), 20160);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x15B0), 12000);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x15B1), 32000);
+          \tufshcd_dme_set(hba, UIC_ARG_MIB(0x15B2), 16000);
+          \tunipro_writel(ufs, 8064, 0x7888);
+          \tunipro_writel(ufs, 28224, 0x788C);
+          \tunipro_writel(ufs, 20160, 0x7890);
+          \tunipro_writel(ufs, 12000, 0x78B8);
+          \tunipro_writel(ufs, 32000, 0x78BC);
+          \tunipro_writel(ufs, 16000, 0x78C0);
+          \treturn 0;
+          }
+          '''
+          anc = 'static int exynos9611_ufs_post_link('
+          assert anc in s, 'post_link missing'
+          s = s.replace(anc, pwr_fn + '\n' + anc, 1)
+          s = s.replace('.pre_pwr_change\t\t= exynosauto_ufs_pre_pwr_change,', '.pre_pwr_change\t\t= exynos9611_ufs_pre_pwr_change,', 1)
+          open(f, 'w').write(s)
+          UFS9611V3EOF
           python3 - << 'PYEOF'
           f = 'drivers/input/touchscreen/s6sy761.c'
           s = open(f).read()
@@ -182,7 +233,7 @@ jobs:
           export CCACHE_DIR="$HOME/.ccache"
           cd linux
           make ARCH=arm64 LLVM=1 defconfig m21_mainline.config
-          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT --enable I2C_S3C2410 --enable TOUCHSCREEN_MELFAS_MIP4
+          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT --enable I2C_S3C2410 --enable TOUCHSCREEN_MELFAS_MIP4 --enable BLK_DEV_SD --enable EFI_PARTITION --enable EXT4_FS --disable SCSI_UFS_CRYPTO
           make ARCH=arm64 LLVM=1 olddefconfig
           make -j$(nproc) ARCH=arm64 LLVM=1 CC="ccache clang" Image exynos/exynos9611-m21.dtb
           ls -lh arch/arm64/boot/Image arch/arm64/boot/dts/exynos/exynos9611-m21.dtb

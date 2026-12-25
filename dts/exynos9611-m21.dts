@@ -144,6 +144,8 @@
 		phy-names = "ufs-phy";
 		vcc-supply = <&ufs_fixed_vcc>;
 		samsung,sysreg = <&sysreg_fsys 0x1010>;
+		ufs,pmd-attr-lane = /bits/ 8 <1>;
+		ufs,pmd-attr-gear = /bits/ 8 <3>;
 		dma-coherent;
 	};
 
