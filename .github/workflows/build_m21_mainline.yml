@@ -134,6 +134,40 @@ jobs:
           ps = re.sub(r'(EXYNOSAUTOV9_EMBEDDED_COMBO_PHY_CDR_LOCK_STATUS\s+)0x5e', r'\g<1>0x7f', ps)
           open(pf, 'w').write(ps)
           PHY9611EOF
+          python3 - << 'UFS9611V2EOF'
+          f = 'drivers/ufs/host/ufs-exynos.c'
+          s = open(f).read()
+          drv_fn = '''static int exynos9611_ufs_drv_init(struct exynos_ufs *ufs)
+          {
+          \tu32 reg = hci_readl(ufs, HCI_IOP_ACG_DISABLE);
+          \thci_writel(ufs, reg & (~HCI_IOP_ACG_DISABLE_EN), HCI_IOP_ACG_DISABLE);
+          \treturn exynos_ufs_shareability(ufs);
+          }
+          static int exynos9611_ufs_post_hce_enable(struct exynos_ufs *ufs)
+          {
+          \tu32 reg = hci_readl(ufs, HCI_IOP_ACG_DISABLE);
+          \thci_writel(ufs, reg & (~HCI_IOP_ACG_DISABLE_EN), HCI_IOP_ACG_DISABLE);
+          \treg = hci_readl(ufs, 0xFC);
+          \thci_writel(ufs, reg | BIT(0), 0xFC);
+          \treturn 0;
+          }
+          '''
+          anc = 'static int exynos9611_ufs_pre_link('
+          assert anc in s, 'exynos9611_ufs_pre_link missing'
+          if 'exynos9611_ufs_drv_init' not in s:
+              s = s.replace(anc, drv_fn + '\n' + anc, 1)
+          s = s.replace('.drv_init\t\t= exynosauto_ufs_drv_init,', '.drv_init\t\t= exynos9611_ufs_drv_init,\n\t.post_hce_enable\t= exynos9611_ufs_post_hce_enable,', 1)
+          s = s.replace('UFSHCI_QUIRK_BROKEN_HCE |\n', '', 1)
+          s = s.replace('EXYNOS_UFS_OPT_HAS_APB_CLK_CTRL |\n', 'EXYNOS_UFS_OPT_TIMER_TICK_SELECT |\n', 1)
+          old_phy = 'ret = phy_power_on(generic_phy);\n\tif (ret)\n\t\tgoto out_exit_phy;'
+          assert old_phy in s, 'phy_power_on pattern missing'
+          s = s.replace(old_phy, old_phy + '\n\tudelay(200);', 1)
+          old_log = 'dev_info(hba->dev, "exynos9611_ufs_pre_link: mclk=%lu prd=%u\\n", ufs->mclk_rate, prd);'
+          new_log = 'dev_info(hba->dev, "exynos9611_ufs_pre_link: mclk=%lu prd=%u HCS=%#x IS=%#x CLKSTOP=%#x GPIO=%#x FC=%#x IOP=%#x\\n", ufs->mclk_rate, prd, ufshcd_readl(hba, REG_CONTROLLER_STATUS), ufshcd_readl(hba, REG_INTERRUPT_STATUS), hci_readl(ufs, HCI_CLKSTOP_CTRL), hci_readl(ufs, HCI_GPIO_OUT), hci_readl(ufs, 0xFC), hci_readl(ufs, HCI_IOP_ACG_DISABLE));'
+          if old_log in s:
+              s = s.replace(old_log, new_log, 1)
+          open(f, 'w').write(s)
+          UFS9611V2EOF
           python3 - << 'PYEOF'
           f = 'drivers/input/touchscreen/s6sy761.c'
           s = open(f).read()
