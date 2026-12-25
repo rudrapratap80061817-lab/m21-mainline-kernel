@@ -21,7 +21,7 @@
 		#size-cells = <1>;
 		ranges;
 
-		bootargs = "earlycon=simplefb,0xca000000,1080,2340 keep_bootcon pmos.debug-shell initcall_debug loglevel=8 ignore_loglevel rd.info console=ttyGS0 console=tty0 clk_ignore_unused";
+		bootargs = "loglevel=4 console=ttyGS0 console=tty0 clk_ignore_unused";
 
 		framebuffer0: framebuffer@ca000000 {
 			compatible = "simple-framebuffer";

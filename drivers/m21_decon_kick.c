@@ -25,7 +25,7 @@ static int m21_decon_kick_thread(void *data)
 		t |= BIT(8);
 		writel(t, decon_base + DECON_HW_SW_TRIG_CTRL);
 
-		msleep(33);
+		usleep_range(16000, 16666);
 	}
 	return 0;
 }
@@ -55,7 +55,7 @@ static int __init m21_decon_kick_init(void)
 	if (IS_ERR(t))
 		return PTR_ERR(t);
 
-	pr_info("m21_decon_kick: 30Hz AMOLED SW_TRIG refresh started\n");
+	pr_info("m21_decon_kick: 60Hz AMOLED SW_TRIG refresh started\n");
 	return 0;
 }
 late_initcall(m21_decon_kick_init);
