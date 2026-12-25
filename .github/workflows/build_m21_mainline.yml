@@ -174,7 +174,7 @@ jobs:
           # Fix #1a: Exact integer floor UNIPRO_MCLK_PERIOD (6, not 7)
           s = s.replace('DIV_ROUND_UP(NSEC_PER_SEC, ufs->mclk_rate) : 6;', '(u32)(1000000000UL / ufs->mclk_rate) : 6;', 1)
           # Fix #1b: Add Lane 1 PCS calibration + UECPA/UECDL diagnostic
-          old_pcs = 'ufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x0);'
+          old_pcs = 'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x8F, 0), 0x3E);\n\tufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x0);'
           lane1 = (
               'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x12, 5), prd);\n\t'
               'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0xAA, 1), prd);\n\t'
@@ -189,7 +189,7 @@ jobs:
               'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x8F, 1), 0x3E);\n\t'
           )
           assert old_pcs in s, 'old_pcs missing'
-          s = s.replace(old_pcs, lane1 + old_pcs, 1)
+          s = s.replace(old_pcs, 'ufshcd_dme_set(hba, UIC_ARG_MIB_SEL(0x8F, 0), 0x3E);\n\t' + lane1 + 'ufshcd_dme_set(hba, UIC_ARG_MIB(0x200), 0x0);', 1)
           # Fix #1c: Add 5ms tRST_HIGH settle wait after UFS_RST_N=1
           old_rst = 'hci_writel(ufs, 1 << 0, HCI_GPIO_OUT);'
           assert old_rst in s, 'HCI_GPIO_OUT reset missing'
@@ -216,7 +216,7 @@ jobs:
           anc = 'static int exynos9611_ufs_post_link('
           assert anc in s, 'post_link missing'
           s = s.replace(anc, pwr_fn + '\n' + anc, 1)
-          s = s.replace('.pre_pwr_change\t\t= exynosauto_ufs_pre_pwr_change,', '.pre_pwr_change\t\t= exynos9611_ufs_pre_pwr_change,', 1)
+          s = s.replace('.post_link\t\t= exynos9611_ufs_post_link,\n\t.pre_pwr_change\t\t= exynosauto_ufs_pre_pwr_change,', '.post_link\t\t= exynos9611_ufs_post_link,\n\t.pre_pwr_change\t\t= exynos9611_ufs_pre_pwr_change,', 1)
           open(f, 'w').write(s)
           UFS9611V3EOF
           python3 - << 'PYEOF'
