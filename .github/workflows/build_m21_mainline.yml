@@ -48,10 +48,10 @@ jobs:
           cp ../dts/exynos9611-m21.dts arch/arm64/boot/dts/exynos/exynos9611-m21.dts
           cp ../drivers/m21_decon_kick.c drivers/video/m21_decon_kick.c
           grep -q m21_decon_kick.o drivers/video/Makefile || echo 'obj-y += m21_decon_kick.o' >> drivers/video/Makefile
-          python3 -c 'import re; p="drivers/input/touchscreen/melfas_mip4.c"; s=open(p).read(); s=("#include <linux/property.h>\n"+s) if "linux/property.h" not in s else s; m=re.search(r"([ \t]*)(input_set_abs_params\([^,]+,\s*ABS_MT_POSITION_X,\s*0,\s*ts->max_x)", s); assert m, "mip4 anchor missing"; ind=m.group(1); fix=ind+"if (!ts->max_x || !ts->max_y) { u32 dx=0, dy=0; device_property_read_u32(&ts->client->dev, \"touchscreen-size-x\", &dx); device_property_read_u32(&ts->client->dev, \"touchscreen-size-y\", &dy); ts->max_x = dx ? dx - 1 : 4095; ts->max_y = dy ? dy - 1 : 4095; }\n"; s=s[:m.start()]+fix+s[m.start():]; open(p,"w").write(s); print("MIP4_ABS_FIX_OK")'
           grep -q "exynos9611-m21.dtb" arch/arm64/boot/dts/exynos/Makefile || \
             sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
           cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
+          for c in TOUCHSCREEN_S6SY761 SYSVIPC POSIX_MQUEUE FUSE_FS TMPFS_POSIX_ACL SHMEM SECCOMP USER_NS PID_NS NET_NS IPC_NS UTS_NS NETFILTER NF_TABLES NF_TABLES_INET IP_NF_IPTABLES IP_NF_FILTER IP6_NF_IPTABLES IP6_NF_FILTER NETFILTER_XT_MATCH_CONNTRACK NETFILTER_XT_MATCH_STATE; do scripts/config --file arch/arm64/configs/m21_mainline.config --enable "$c"; done
           sed -i 's/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER,/EXYNOS_UFS_OPT_USE_SW_HIBERN8_TIMER | EXYNOS_UFS_OPT_UFSPR_SECURE | EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR,/' drivers/ufs/host/ufs-exynos.c
           python3 - << 'UFS9611EOF'
           f = 'drivers/ufs/host/ufs-exynos.c'
