@@ -357,7 +357,7 @@ jobs:
           export CCACHE_DIR="$HOME/.ccache"
           cd linux
           make ARCH=arm64 LLVM=1 defconfig m21_mainline.config
-          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT --enable I2C_S3C2410 --enable TOUCHSCREEN_MELFAS_MIP4 --enable BLK_DEV_SD --enable EFI_PARTITION --enable EXT4_FS --disable SCSI_UFS_CRYPTO --enable F2FS_FS --enable F2FS_FS_XATTR --enable F2FS_FS_POSIX_ACL --enable F2FS_FS_SECURITY --enable BLK_DEV_LOOP --enable EXT4_FS_POSIX_ACL --enable EXT4_FS_SECURITY --enable OVERLAY_FS --enable AUTOFS_FS --enable TMPFS_POSIX_ACL --enable TMPFS_XATTR --enable FUSE_FS --enable DEVTMPFS --enable DEVTMPFS_MOUNT --enable CGROUPS --enable CGROUP_BPF --enable BPF_SYSCALL --enable MEMCG --enable BLK_CGROUP --enable CGROUP_PIDS --enable CGROUP_SCHED --enable FAIR_GROUP_SCHED --enable FHANDLE --enable EPOLL --enable SIGNALFD --enable TIMERFD --enable INOTIFY_USER --enable FANOTIFY --enable SECCOMP --enable SECCOMP_FILTER --enable PSI --enable SWAP --enable ZRAM --enable ZRAM_BACKEND_LZ4 --enable CRYPTO_LZ4 --enable LZ4_COMPRESS --enable LZ4_DECOMPRESS --enable DRM_FBDEV_EMULATION --enable DRM_SIMPLEDRM --enable INPUT_EVDEV --enable VT --enable UNIX --enable INET --enable IPV6 --enable NETFILTER --enable USB_CONFIGFS --enable USB_CONFIGFS_RNDIS --enable USB_CONFIGFS_ECM --enable USB_ETH --enable PREEMPT --enable HZ_1000 --enable PM_DEVFREQ --enable DEVFREQ_GOV_SIMPLE_ONDEMAND --enable EXYNOS_MBOX --enable EXYNOS_ACPM_PROTOCOL --enable MMC_DW --enable MMC_DW_EXYNOS
+          ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT --enable I2C_S3C2410 --enable TOUCHSCREEN_MELFAS_MIP4 --enable BLK_DEV_SD --enable EFI_PARTITION --enable EXT4_FS --disable SCSI_UFS_CRYPTO --enable F2FS_FS --enable F2FS_FS_XATTR --enable F2FS_FS_POSIX_ACL --enable F2FS_FS_SECURITY --enable BLK_DEV_LOOP --enable EXT4_FS_POSIX_ACL --enable EXT4_FS_SECURITY --enable OVERLAY_FS --enable AUTOFS_FS --enable TMPFS_POSIX_ACL --enable TMPFS_XATTR --enable FUSE_FS --enable DEVTMPFS --enable DEVTMPFS_MOUNT --enable CGROUPS --enable CGROUP_BPF --enable BPF_SYSCALL --enable MEMCG --enable BLK_CGROUP --enable CGROUP_PIDS --enable CGROUP_SCHED --enable FAIR_GROUP_SCHED --enable FHANDLE --enable EPOLL --enable SIGNALFD --enable TIMERFD --enable INOTIFY_USER --enable FANOTIFY --enable SECCOMP --enable SECCOMP_FILTER --enable PSI --enable SWAP --enable ZRAM --enable ZRAM_BACKEND_LZ4 --enable CRYPTO_LZ4 --enable LZ4_COMPRESS --enable LZ4_DECOMPRESS --enable DRM_FBDEV_EMULATION --enable DRM_SIMPLEDRM --enable INPUT_EVDEV --enable VT --enable UNIX --enable INET --enable IPV6 --enable NETFILTER --enable USB_CONFIGFS --enable USB_CONFIGFS_RNDIS --enable USB_CONFIGFS_ECM --enable USB_ETH --enable RD_GZIP --enable PREEMPT --enable HZ_1000 --enable PM_DEVFREQ --enable DEVFREQ_GOV_SIMPLE_ONDEMAND --enable EXYNOS_MBOX --enable EXYNOS_ACPM_PROTOCOL --enable MMC_DW --enable MMC_DW_EXYNOS --enable PREEMPT --enable HZ_1000 --enable PM_DEVFREQ --enable DEVFREQ_GOV_SIMPLE_ONDEMAND --enable EXYNOS_MBOX --enable EXYNOS_ACPM_PROTOCOL --enable MMC_DW --enable MMC_DW_EXYNOS
           make ARCH=arm64 LLVM=1 olddefconfig
           make -j$(nproc) ARCH=arm64 LLVM=1 CC="ccache clang" Image exynos/exynos9611-m21.dtb
           ls -lh arch/arm64/boot/Image arch/arm64/boot/dts/exynos/exynos9611-m21.dtb
@@ -367,15 +367,25 @@ jobs:
           mkdir -p uniLoader/blob
           cp linux/arch/arm64/boot/Image uniLoader/blob/Image
           cp linux/arch/arm64/boot/dts/exynos/exynos9611-m21.dtb uniLoader/blob/dtb
-          # STAGE4_NIXOS_INITRAMFS: inject /init to mount /dev/sda32 (f2fs) -> /data/rootfs.img -> switch_root
+          # STAGE4_NIXOS_INITRAMFS: auto-detect compression, verify /bin/sh, inject NixOS switch_root /init
           rm -rf ramdisk_work && mkdir -p ramdisk_work
           (
+            set -e
             cd ramdisk_work
-            if file ../pmos/packages/uniloader-exynos9610/gta4xlwifi.initramfs | grep -qi gzip; then
-              gzip -dc ../pmos/packages/uniloader-exynos9610/gta4xlwifi.initramfs | cpio -idmu
-            else
-              cpio -idmu < ../pmos/packages/uniloader-exynos9610/gta4xlwifi.initramfs
-            fi
+            SRC=../pmos/packages/uniloader-exynos9610/gta4xlwifi.initramfs
+            FT=$(file -b "$SRC")
+            echo "INITRAMFS_TYPE: $FT"
+            case "$FT" in
+              *gzip*)  gzip -dc "$SRC" | cpio -idmu ;;
+              *Zstandard*|*zstd*) zstd -dc "$SRC" | cpio -idmu ;;
+              *LZ4*)   lz4 -dc "$SRC" | cpio -idmu ;;
+              *XZ*)    xz -dc "$SRC" | cpio -idmu ;;
+              *bzip2*) bzip2 -dc "$SRC" | cpio -idmu ;;
+              *)       cpio -idmu < "$SRC" ;;
+            esac
+            ls -la
+            test -e bin/sh || test -e usr/bin/sh
+            test -e init
             mv init init.pmos
             python3 -c '
           script = """#!/bin/sh
@@ -408,8 +418,8 @@ jobs:
           """
           open("init", "w").write(script)
             '
-            chmod +x init
-            find . | cpio -H newc -o | gzip -9 > ../uniLoader/blob/ramdisk
+            chmod 0755 init
+            find . -print0 | cpio --null -H newc -o | gzip -9 > ../uniLoader/blob/ramdisk
           )
           ls -lh uniLoader/blob/ramdisk
           cd uniLoader
