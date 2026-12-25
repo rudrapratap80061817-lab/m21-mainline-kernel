@@ -262,6 +262,25 @@ jobs:
           open(p, "w").write(s)
           print("UFS9611V4_OK")
           UFS9611V4EOF
+          python3 - << 'UFS9611V5EOF'
+          import re
+          # 1. Enable BIT(16) (26MHz UFS TCXO buffer) alongside BIT(0) in PMU 0x0724
+          p1 = "drivers/phy/samsung/phy-exynosautov9-ufs.c"
+          s1 = open(p1).read()
+          s1_new = re.sub(r'(#define EXYNOSAUTOV9_EMBEDDED_COMBO_PHY_CTRL_MASK\s+)0x1', r'\1(0x1 | BIT(16))', s1, count=1)
+          s1_new = re.sub(r'(#define EXYNOSAUTOV9_EMBEDDED_COMBO_PHY_CTRL_EN\s+)BIT\(0\)', r'\1(BIT(0) | BIT(16))', s1_new, count=1)
+          assert s1_new != s1 and "BIT(16)" in s1_new, "PMU BIT(16) patch failed"
+          open(p1, "w").write(s1_new)
+          # 2. Pulse UFS device reset AFTER phy_init (26MHz TCXO now active) + set 1us timer tick
+          p2 = "drivers/ufs/host/ufs-exynos.c"
+          s2 = open(p2).read()
+          old = "\texynos_ufs_phy_init(ufs);\n\tudelay(200);"
+          assert old in s2, "phy_init anchor missing"
+          new = old + "\n\thci_writel(ufs, hci_readl(ufs, HCI_V2P1_CTRL) | IA_TICK_SEL, HCI_V2P1_CTRL);\n\thci_writel(ufs, (ufs->mclk_rate / 1000000) & CNT_VAL_1US_MASK, HCI_1US_TO_CNT_VAL);\n\thci_writel(ufs, 0, HCI_GPIO_OUT);\n\tudelay(10);\n\thci_writel(ufs, 1, HCI_GPIO_OUT);\n\tmdelay(5);"
+          s2 = s2.replace(old, new, 1)
+          open(p2, "w").write(s2)
+          print("UFS9611V5_TCXO_BIT16_OK")
+          UFS9611V5EOF
           python3 - << 'PYEOF'
           f = 'drivers/input/touchscreen/s6sy761.c'
           s = open(f).read()
