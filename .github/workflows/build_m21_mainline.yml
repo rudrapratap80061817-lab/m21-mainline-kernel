@@ -281,6 +281,27 @@ jobs:
           open(p2, "w").write(s2)
           print("UFS9611V5_TCXO_BIT16_OK")
           UFS9611V5EOF
+          python3 - << 'UFS9611DIAGEOF'
+          p1 = "drivers/phy/samsung/phy-samsung-ufs.c"
+          s1 = open(p1).read()
+          a1 = 'if (ret)\n\t\t\tdev_err(ss_phy->dev, "ufs phy calibration failed\\n");\n\t}'
+          assert a1 in s1, "phy_power_on anchor missing"
+          d1 = a1 + '\n\t{\n\t\tunsigned int pmu_v = 0;\n\t\tudelay(200);\n\t\tregmap_read(ss_phy->reg_pmu, ss_phy->isol.offset, &pmu_v);\n\t\tdev_info(ss_phy->dev, "UFS_PHY_DIAG: lane=%u pmu[0x%x]=0x%x pma8c=0x%x pll_b8=0x%x trsv1b0=0x%x\\n", ss_phy->lane_cnt, ss_phy->isol.offset, pmu_v, readl(ss_phy->reg_pma + 0x8c), readl(ss_phy->reg_pma + 0xb8), readl(ss_phy->reg_pma + 0x1b0));\n\t}'
+          open(p1, "w").write(s1.replace(a1, d1, 1))
+          p2 = "drivers/ufs/host/ufs-exynos.c"
+          s2 = open(p2).read()
+          a2 = "\texynos_ufs_phy_init(ufs);"
+          assert a2 in s2, "host diag anchor missing"
+          d2 = a2 + '\n\tdev_info(hba->dev, "UFS_HOST_DIAG: pclk=%lu mclk=%lu rx=%d tx=%d force_hcs=0x%x\\n", ufs->pclk_rate, ufs->mclk_rate, ufs->avail_ln_rx, ufs->avail_ln_tx, hci_readl(ufs, HCI_MISC));'
+          open(p2, "w").write(s2.replace(a2, d2, 1))
+          p3 = "drivers/ufs/core/ufshcd.c"
+          s3 = open(p3).read()
+          a3 = 'dev_err(hba->dev, "link startup failed %d\\n", ret);'
+          assert a3 in s3, "ufshcd link fail anchor missing"
+          d3 = a3 + '\n\t\tdev_err(hba->dev, "UFS_LINK_DIAG: HCS=0x%x IS=0x%x ARG2=0x%x UECPA=0x%x UECDL=0x%x UECDME=0x%x\\n", ufshcd_readl(hba, REG_CONTROLLER_STATUS), ufshcd_readl(hba, REG_INTERRUPT_STATUS), ufshcd_readl(hba, REG_UIC_COMMAND_ARG_2), ufshcd_readl(hba, REG_UIC_ERROR_CODE_PHY_ADAPTER_LAYER), ufshcd_readl(hba, REG_UIC_ERROR_CODE_DATA_LINK_LAYER), ufshcd_readl(hba, REG_UIC_ERROR_CODE_DME));'
+          open(p3, "w").write(s3.replace(a3, d3, 1))
+          print("UFS9611DIAG_OK")
+          UFS9611DIAGEOF
           python3 - << 'PYEOF'
           f = 'drivers/input/touchscreen/s6sy761.c'
           s = open(f).read()
