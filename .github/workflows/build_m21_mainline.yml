@@ -391,6 +391,7 @@ jobs:
             python3 -c '
           script = open("init.pmos").readline().strip() + """
           export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+            /bin/busybox --install -s /bin 2>/dev/null || /usr/bin/busybox --install -s /usr/bin 2>/dev/null || busybox --install -s 2>/dev/null
           mount -t proc proc /proc 2>/dev/null
           mount -t sysfs sysfs /sys 2>/dev/null
           mount -t devtmpfs devtmpfs /dev 2>/dev/null
@@ -398,7 +399,7 @@ jobs:
           fallback() { log "FALLBACK: $*"; exec /init.pmos; }
           log "Waiting for /dev/sda32 (userdata)..."
           i=0
-          while [ ! -b /dev/sda32 ] && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
+          while [ ! -b /dev/sda32 ] && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done
           [ -b /dev/sda32 ] || fallback "/dev/sda32 not found after 15s"
           mkdir -p /mnt/data /newroot
           log "Mounting /dev/sda32 (f2fs)..."
