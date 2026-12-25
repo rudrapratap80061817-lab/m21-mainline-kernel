@@ -219,6 +219,49 @@ jobs:
           s = s.replace('.post_link\t\t= exynos9611_ufs_post_link,\n\t.pre_pwr_change\t\t= exynosauto_ufs_pre_pwr_change,', '.post_link\t\t= exynos9611_ufs_post_link,\n\t.pre_pwr_change\t\t= exynos9611_ufs_pre_pwr_change,', 1)
           open(f, 'w').write(s)
           UFS9611V3EOF
+          python3 - << 'UFS9611V4EOF'
+          import re
+          p = "drivers/ufs/host/ufs-exynos.c"
+          s = open(p).read()
+          # 1. Fix exynos7_uic_attr pa_dbg_opt_suite1_val -> 0x2E820183 (Exynos 9611)
+          assert "0x30103" in s, "0x30103 missing"
+          s = s.replace("0x30103", "0x2E820183", 1)
+          # 2. Fix exynos_ufs_drvs opts: add SKIP_CONFIG_PHY_ATTR, drop BROKEN_RX_SEL_IDX
+          m2 = re.search(r'(static const struct exynos_ufs_drv_data exynos_ufs_drvs = \{.*?\n\};)', s, re.S)
+          assert m2, "exynos_ufs_drvs missing"
+          blk = m2.group(1)
+          if "EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR" not in blk:
+              blk = blk.replace("EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL", "EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL |\n\t\t\t  EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR")
+          blk = blk.replace("EXYNOS_UFS_OPT_BROKEN_RX_SEL_IDX |", "")
+          blk = blk.replace("EXYNOS_UFS_OPT_BROKEN_RX_SEL_IDX", "0")
+          s = s[:m2.start()] + blk + s[m2.end():]
+          # 3. Reorder exynos_ufs_pre_link: clocks -> hci/unipro -> pre_link (PCS) -> phy_init (PMA) -> udelay(200)
+          m1 = re.search(r'static int exynos_ufs_pre_link\(struct ufs_hba \*hba\)\n\{.*?return 0;\n\}', s, re.S)
+          assert m1, "exynos_ufs_pre_link missing"
+          new_pre = '''static int exynos_ufs_pre_link(struct ufs_hba *hba)
+          {
+          \tstruct exynos_ufs *ufs = ufshcd_get_variant(hba);
+          
+          \texynos_ufs_setup_clocks(hba, true, PRE_CHANGE);
+          \texynos_ufs_config_intr(ufs, DFES_DEF_L2_ERRS, UNIPRO_L2);
+          \texynos_ufs_config_intr(ufs, DFES_DEF_L3_ERRS, UNIPRO_L3);
+          \texynos_ufs_config_intr(ufs, DFES_DEF_L4_ERRS, UNIPRO_L4);
+          \texynos_ufs_set_unipro_pclk_div(ufs);
+          \texynos_ufs_config_unipro(ufs);
+          \tif (ufs->drv_data->pre_link)
+          \t\tufs->drv_data->pre_link(ufs);
+          \texynos_ufs_phy_init(ufs);
+          \tudelay(200);
+          \tif (!(ufs->opts & EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR)) {
+          \t\texynos_ufs_config_phy_time_attr(ufs);
+          \t\texynos_ufs_config_phy_cap_attr(ufs);
+          \t}
+          \treturn 0;
+          }'''
+          s = s[:m1.start()] + new_pre + s[m1.end():]
+          open(p, "w").write(s)
+          print("UFS9611V4_OK")
+          UFS9611V4EOF
           python3 - << 'PYEOF'
           f = 'drivers/input/touchscreen/s6sy761.c'
           s = open(f).read()
