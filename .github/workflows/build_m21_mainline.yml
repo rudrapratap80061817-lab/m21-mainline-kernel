@@ -384,11 +384,12 @@ jobs:
               *)       cpio -idmu < "$SRC" ;;
             esac
             ls -la
-            test -e bin/sh || test -e usr/bin/sh
-            test -e init
+            ls -la usr/bin/*sh* usr/bin/busybox* 2>&1 || true
+            test -f init
             mv init init.pmos
+            echo "ORIGINAL_INIT_SHEBANG: $(head -n 1 init.pmos)"
             python3 -c '
-          script = """#!/bin/sh
+          script = open("init.pmos").readline().strip() + """
           export PATH=/usr/sbin:/usr/bin:/sbin:/bin
           mount -t proc proc /proc 2>/dev/null
           mount -t sysfs sysfs /sys 2>/dev/null
