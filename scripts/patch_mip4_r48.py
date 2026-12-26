@@ -102,7 +102,26 @@ poller = """static void m21_mip4_poll_fn(struct work_struct *work)
 """
 s = s[:m_open.start()] + poller + s[m_open.start():]
 
-# 5. In mip4_probe: Read pname/fw + dummy 0x55 NACK check + gpg3-1 power-cycle if pname==0 + start poller
+# 5. Power-cycle gpg3-1 (tsp_ldo_en) BEFORE mip4_query_device() so MSS100 cold-boots cleanly!
+q_anchor = "error = mip4_query_device(ts);"
+assert q_anchor in s, "mip4_query_device anchor not found"
+pwr_cycle = """{
+\t\tvoid __iomem *pp = ioremap(0x139b0000, 0x200);
+\t\tif (pp) {
+\t\t\tu32 g3c = readl(pp + 0x120), g3d = readl(pp + 0x124);
+\t\t\twritel((g3c & ~0xf0) | 0x10, pp + 0x120);
+\t\t\twritel(g3d & ~0x02, pp + 0x124);
+\t\t\tmsleep(50);
+\t\t\twritel(g3d | 0x02, pp + 0x124);
+\t\t\tmsleep(250);
+\t\t\tiounmap(pp);
+\t\t\tdev_err(&client->dev, "mip4_r54_pwrcycle: gpg3-1 OFF 50ms -> ON 250ms DONE\\n");
+\t\t}
+\t}
+\t"""
+s = s.replace(q_anchor, pwr_cycle + q_anchor, 1)
+
+# 6. After mip4_probe_ok: log pname + fw + start fallback poller
 anchor = 'dev_err(&ts->client->dev, "mip4_probe_ok:'
 assert anchor in s, "mip4_probe_ok anchor not found"
 idx = s.find("\n", s.find(anchor))
@@ -110,7 +129,6 @@ probe_extra = """
 \t{
 \t\tu8 c1[2] = { 0x01, 0x00 }, b1[16] = { 0 };
 \t\tu8 c2[2] = { 0x01, 0x20 }, b2[8] = { 0 };
-\t\tu8 dummy = 0;
 \t\tstruct i2c_msg m1[2] = {
 \t\t\t{ .addr = ts->client->addr, .flags = 0, .len = 2, .buf = c1 },
 \t\t\t{ .addr = ts->client->addr, .flags = I2C_M_RD, .len = 16, .buf = b1 },
@@ -119,30 +137,9 @@ probe_extra = """
 \t\t\t{ .addr = ts->client->addr, .flags = 0, .len = 2, .buf = c2 },
 \t\t\t{ .addr = ts->client->addr, .flags = I2C_M_RD, .len = 8, .buf = b2 },
 \t\t};
-\t\tstruct i2c_msg mf[1] = {
-\t\t\t{ .addr = 0x55, .flags = I2C_M_RD, .len = 1, .buf = &dummy },
-\t\t};
 \t\tint r1 = i2c_transfer(ts->client->adapter, m1, 2);
 \t\tint r2 = i2c_transfer(ts->client->adapter, m2, 2);
-\t\tint rf = i2c_transfer(ts->client->adapter, mf, 1);
-\t\tdev_err(&ts->client->dev, "mip4_r53_pre: r1=%d pname=%16ph r2=%d fw=%8ph rf55=%d\\n", r1, b1, r2, b2, rf);
-\t\tif (r1 != 2 || b1[0] == 0) {
-\t\t\tvoid __iomem *pp = ioremap(0x139b0000, 0x200);
-\t\t\tif (pp) {
-\t\t\t\tu32 g3c = readl(pp + 0x120), g3d = readl(pp + 0x124);
-\t\t\t\twritel((g3c & ~0xf0) | 0x10, pp + 0x120);
-\t\t\t\twritel(g3d & ~0x02, pp + 0x124);
-\t\t\t\tmsleep(50);
-\t\t\t\twritel(g3d | 0x02, pp + 0x124);
-\t\t\t\tmsleep(150);
-\t\t\t\tiounmap(pp);
-\t\t\t}
-\t\t\tmemset(b1, 0, sizeof(b1));
-\t\t\tmemset(b2, 0, sizeof(b2));
-\t\t\tr1 = i2c_transfer(ts->client->adapter, m1, 2);
-\t\t\tr2 = i2c_transfer(ts->client->adapter, m2, 2);
-\t\t\tdev_err(&ts->client->dev, "mip4_r53_post: r1=%d pname=%16ph r2=%d fw=%8ph\\n", r1, b1, r2, b2);
-\t\t}
+\t\tdev_err(&ts->client->dev, "mip4_r54_id: r1=%d pname=%16ph (%16pE) r2=%d fw=%8ph\\n", r1, b1, b1, r2, b2);
 \t}
 \tm21_ts = ts;
 \tINIT_DELAYED_WORK(&m21_poll_work, m21_mip4_poll_fn);
@@ -150,4 +147,4 @@ probe_extra = """
 """
 s = s[:idx] + probe_extra + s[idx:]
 open(p, "w").write(s)
-print("MIP4_R53_ALL_OK")
+print("MIP4_R54_ALL_OK")
