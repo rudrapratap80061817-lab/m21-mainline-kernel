@@ -49,6 +49,7 @@ jobs:
           cp ../drivers/m21_decon_kick.c drivers/video/m21_decon_kick.c
           grep -q m21_decon_kick.o drivers/video/Makefile || echo 'obj-y += m21_decon_kick.o' >> drivers/video/Makefile
           python3 -c 'import re; p="drivers/input/touchscreen/melfas_mip4.c"; s=open(p).read(); s=("#include <linux/property.h>\n"+s) if "linux/property.h" not in s else s; ms=list(re.finditer(r"([ \t]*)(input_set_abs_params\(input,\s*ABS_MT_POSITION_X,\s*0,\s*ts->max_x)", s)); assert len(ms)==1, f"expected 1 probe match, got {len(ms)}"; m=ms[0]; ind=m.group(1); fix=ind+"if (!ts->max_x || !ts->max_y) { u32 dx=0, dy=0; device_property_read_u32(&ts->client->dev, \"touchscreen-size-x\", &dx); device_property_read_u32(&ts->client->dev, \"touchscreen-size-y\", &dy); ts->max_x = dx ? dx - 1 : 4095; ts->max_y = dy ? dy - 1 : 4095; }\n"+ind+"ts->event_format = 1; ts->event_size = 12;\n"+ind+"input->name = \"sec_touchscreen\";\n"+ind+"dev_err(&ts->client->dev, \"mip4_probe_ok: max=%ux%u fmt=%u sz=%u irq=%d\\n\", ts->max_x, ts->max_y, ts->event_format, ts->event_size, ts->client->irq);\n"; s=s[:m.start()]+fix+s[m.start():]; open(p,"w").write(s); print("MIP4_PROBE_FIX_R39_OK")'
+          python3 ../scripts/patch_mip4_r48.py
           grep -q "exynos9611-m21.dtb" arch/arm64/boot/dts/exynos/Makefile || \
             sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
           cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
