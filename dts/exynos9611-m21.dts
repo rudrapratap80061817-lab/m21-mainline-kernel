@@ -97,7 +97,7 @@
 
 		power-key {
 			label = "Power";
-			linux,code = <KEY_POWER>;
+			linux,code = <194>;
 			gpios = <&gpa1 7 GPIO_ACTIVE_LOW>;
 			wakeup-source;
                     debounce-interval = <50>;
