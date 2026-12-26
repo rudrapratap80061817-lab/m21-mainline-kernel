@@ -233,3 +233,7 @@
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
 	};
 };
+
+&i2c4_bus {
+	samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+};
