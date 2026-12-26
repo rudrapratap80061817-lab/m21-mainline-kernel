@@ -3,31 +3,20 @@ import re
 p = "drivers/input/touchscreen/melfas_mip4.c"
 s = open(p).read()
 
-if "<linux/workqueue.h>" not in s:
-    s = "#include <linux/workqueue.h>\n" + s
+for hdr in ("<linux/workqueue.h>", "<linux/io.h>"):
+    if hdr not in s:
+        s = f"#include {hdr}\n" + s
 
-# 1. Switch forced event_format from 1 to exact Samsung mss100 format 8 (12 bytes)
+# 1. Exact Samsung mss100 format 8 (12 bytes)
 s = s.replace("ts->event_format = 1; ts->event_size = 12;", "ts->event_format = 8; ts->event_size = 12;")
 
-# 2. Prevent mip4_power_off from putting mss100 to sleep after probe
+# 2. Never put mss100 to sleep in mip4_power_off
 m_poff = re.search(r"(static\s+void\s+mip4_power_off\s*\(\s*struct\s+mip4_ts\s*\*(\w+)\s*\)\s*\{)", s)
 assert m_poff, "mip4_power_off not found"
 s = s[:m_poff.end()] + "\n\treturn;\n" + s[m_poff.end():]
-print("MIP4_R50_NO_SLEEP_OK")
+print("MIP4_R51_NO_SLEEP_OK")
 
-# 3. Always send ACTIVE wake cmd {0x06, 0x13, 0x00} inside mip4_enable()
-m_en = re.search(r"(static\s+int\s+mip4_enable\s*\(\s*struct\s+mip4_ts\s*\*(\w+)\s*\)\s*\{)", s)
-assert m_en, "mip4_enable not found"
-ev = m_en.group(2)
-en_wake = (
-    f'\n\t{{ u8 wb[3] = {{ 0x06, 0x13, 0x00 }}; '
-    f'int wret = i2c_master_send({ev}->client, wb, 3); '
-    f'dev_err(&{ev}->client->dev, "mip4_r50_enable_wake: ret=%d\\n", wret); msleep(20); }}\n'
-)
-s = s[:m_en.end()] + en_wake + s[m_en.end():]
-print("MIP4_R50_ENABLE_WAKE_OK")
-
-# 4. Add exact Samsung mss100 EVENT_FORMAT_WITH_PRESSURE_2BYTE (format 8, 12-byte) parser in mip4_handle_packet
+# 3. Exact Samsung mss100 EVENT_FORMAT_WITH_PRESSURE_2BYTE (format 8, 12-byte) parser
 m_hp = re.search(
     r"(static\s+int\s+mip4_handle_packet\s*\(\s*struct\s+mip4_ts\s*\*(\w+)\s*,\s*(?:const\s+)?u8\s*\*(\w+)\s*\)\s*\{)",
     s,
@@ -67,9 +56,9 @@ f8 = f"""
 \t}}
 """
 s = s[:m_hp.end()] + f8 + s[m_hp.end():]
-print("MIP4_R50_FMT8_PARSER_OK")
+print("MIP4_R51_FMT8_OK")
 
-# 5. Track real IRQ count + 83Hz fallback poller if IRQ stays 0
+# 4. Track real IRQ count + 83Hz fallback poller
 m_irq = re.search(r"(static\s+irqreturn_t\s+mip4_interrupt\s*\([^)]*\)\s*\{)", s)
 assert m_irq, "mip4_interrupt not found"
 decl = "static struct mip4_ts *m21_ts;\nstatic struct delayed_work m21_poll_work;\nstatic atomic_t m21_real_irq = ATOMIC_INIT(0);\nstatic int m21_poll_ticks;\n\n"
@@ -98,7 +87,7 @@ poller = """static void m21_mip4_poll_fn(struct work_struct *work)
 \tmsgs[1].buf = &info;
 
 \tret = i2c_transfer(ts->client->adapter, msgs, 2);
-\tif (m21_poll_ticks < 3 || (m21_poll_ticks % 500 == 0 && m21_poll_ticks <= 2000)) {
+\tif (m21_poll_ticks < 2 || m21_poll_ticks == 500 || m21_poll_ticks == 1500) {
 \t\tdev_err(&ts->client->dev, "mip4_poll[%d]: ret=%d info=0x%02x\\n",
 \t\t\tm21_poll_ticks, ret, info);
 \t}
@@ -111,18 +100,38 @@ poller = """static void m21_mip4_poll_fn(struct work_struct *work)
 }
 
 """
-dvar = m_open.group(2)
-s = s[:m_open.start()] + poller + s[m_open.start():m_open.end()] + f'\n\tdev_err(&{dvar}->dev, "mip4_open_called\\n");\n' + s[m_open.end():]
+s = s[:m_open.start()] + poller + s[m_open.start():]
 
+# 5. In mip4_probe: NO 0x06 0x13 write! Dump product_name + fw_ver + GPA0 HW regs + start poller
 anchor = 'dev_err(&ts->client->dev, "mip4_probe_ok:'
 assert anchor in s, "mip4_probe_ok anchor not found"
 idx = s.find("\n", s.find(anchor))
-wake = (
-    '\n\t{ u8 wb[3] = { 0x06, 0x13, 0x00 }; int wret = i2c_master_send(ts->client, wb, 3); '
-    'dev_err(&ts->client->dev, "mip4_r50_probe_wake: ret=%d\\n", wret); }'
-    '\n\tm21_ts = ts; INIT_DELAYED_WORK(&m21_poll_work, m21_mip4_poll_fn); '
-    'schedule_delayed_work(&m21_poll_work, msecs_to_jiffies(6000));'
-)
-s = s[:idx] + wake + s[idx:]
+probe_extra = """
+\t{
+\t\tu8 c1[2] = { 0x01, 0x00 }, b1[16] = { 0 };
+\t\tu8 c2[2] = { 0x01, 0x20 }, b2[8] = { 0 };
+\t\tstruct i2c_msg m1[2] = {
+\t\t\t{ .addr = ts->client->addr, .flags = 0, .len = 2, .buf = c1 },
+\t\t\t{ .addr = ts->client->addr, .flags = I2C_M_RD, .len = 16, .buf = b1 },
+\t\t};
+\t\tstruct i2c_msg m2[2] = {
+\t\t\t{ .addr = ts->client->addr, .flags = 0, .len = 2, .buf = c2 },
+\t\t\t{ .addr = ts->client->addr, .flags = I2C_M_RD, .len = 8, .buf = b2 },
+\t\t};
+\t\tint r1 = i2c_transfer(ts->client->adapter, m1, 2);
+\t\tint r2 = i2c_transfer(ts->client->adapter, m2, 2);
+\t\tvoid __iomem *pa = ioremap(0x11850000, 0x1000);
+\t\tdev_err(&ts->client->dev, "mip4_r51_id: r1=%d pname=%16ph r2=%d fw=%8ph\\n", r1, b1, r2, b2);
+\t\tif (pa) {
+\t\t\tdev_err(&ts->client->dev, "mip4_r51_gpa0: con=%08x dat=%08x econ=%08x mask=%08x pend=%08x\\n",
+\t\t\t\treadl(pa + 0x20), readl(pa + 0x24), readl(pa + 0x700), readl(pa + 0x900), readl(pa + 0xa00));
+\t\t\tiounmap(pa);
+\t\t}
+\t}
+\tm21_ts = ts;
+\tINIT_DELAYED_WORK(&m21_poll_work, m21_mip4_poll_fn);
+\tschedule_delayed_work(&m21_poll_work, msecs_to_jiffies(6000));
+"""
+s = s[:idx] + probe_extra + s[idx:]
 open(p, "w").write(s)
-print("MIP4_R50_ALL_OK")
+print("MIP4_R51_ALL_OK")
