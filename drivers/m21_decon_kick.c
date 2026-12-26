@@ -38,6 +38,16 @@ static int __init m21_decon_kick_init(void)
 	if (!of_machine_is_compatible("samsung,m21"))
 		return 0;
 
+	{
+		void __iomem *w0 = ioremap(0x10050000, 0x100);
+		void __iomem *w1 = ioremap(0x10060000, 0x100);
+		u32 c0 = w0 ? readl(w0) : 0xffffffff;
+		u32 c1 = w1 ? readl(w1) : 0xffffffff;
+		if (w0) { writel(0, w0); iounmap(w0); }
+		if (w1) { writel(0, w1); iounmap(w1); }
+		pr_info("m21_wdt: disarmed cl0@10050000=0x%08x cl1@10060000=0x%08x\n", c0, c1);
+	}
+
 	decon_base = ioremap(DECON_F_BASE, 0x100);
 	if (!decon_base)
 		return -ENOMEM;
