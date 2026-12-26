@@ -62,12 +62,6 @@
 			reg = <0x0 0xe1900000 0x02000000>;
 			no-map;
 		};
-
-		abox_rmem: abox-rmem@e9400000 {
-			reg = <0x0 0xe9400000 0x02800000>;
-			no-map;
-		};
-
 		modem_if: modem-if@ed000000 {
 			reg = <0x0 0xed000000 0x08a00000>;
 			no-map;
@@ -77,12 +71,6 @@
 			reg = <0x0 0xf5a00000 0x01e00000>;
 			no-map;
 		};
-
-		chub_rmem: chub-rmem@fd000000 {
-			reg = <0x0 0xfd000000 0x00080000>;
-			no-map;
-		};
-
 		el2_earlymem: el2-earlymem@8fe600000 {
 			reg = <0x8 0xfe600000 0x01a00000>;
 			no-map;
