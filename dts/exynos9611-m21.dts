@@ -21,7 +21,7 @@
 		#size-cells = <1>;
 		ranges;
 
-		bootargs = "loglevel=4 console=ttyGS0 console=tty0 clk_ignore_unused";
+		bootargs = "loglevel=7 console=tty0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused panic=0";
 
 		framebuffer0: framebuffer@ca000000 {
 			compatible = "simple-framebuffer";
@@ -194,21 +194,21 @@
 	key_volup: key-volup-pins {
 		samsung,pins = "gpa1-5";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
 	};
 
 	key_voldown: key-voldown-pins {
 		samsung,pins = "gpa1-6";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
 	};
 
 	key_power: key-power-pins {
 		samsung,pins = "gpa1-7";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
 	};
 };
