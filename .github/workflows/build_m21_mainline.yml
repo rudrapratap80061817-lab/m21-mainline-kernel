@@ -49,6 +49,8 @@ jobs:
           cp ../drivers/m21_decon_kick.c drivers/video/m21_decon_kick.c
           grep -q m21_decon_kick.o drivers/video/Makefile || echo 'obj-y += m21_decon_kick.o' >> drivers/video/Makefile
           cp ../drivers/m21_sm5713_fg.c drivers/power/supply/m21_sm5713_fg.c
+          cp ../drivers/m21_mss100.c drivers/input/touchscreen/m21_mss100.c
+          grep -q m21_mss100.o drivers/input/touchscreen/Makefile || echo 'obj-y += m21_mss100.o' >> drivers/input/touchscreen/Makefile
           grep -q m21_sm5713_fg.o drivers/power/supply/Makefile || echo 'obj-y += m21_sm5713_fg.o' >> drivers/power/supply/Makefile
           for p in ../pmos/packages/linux-samsung-exynos9610/001[4-5]*.patch; do
             if patch -p1 --dry-run --forward --fuzz=3 < "$p" >/dev/null 2>&1; then
