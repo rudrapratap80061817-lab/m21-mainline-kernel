@@ -96,7 +96,7 @@ poller = """static void m21_mip4_poll_fn(struct work_struct *work)
 \tif (ret == 2 && (info & 0x7f) > 0 && info != 0xff)
 \t\tmip4_interrupt(0, ts);
 
-\tschedule_delayed_work(&m21_poll_work, msecs_to_jiffies(12));
+\t// disabled ghost-spam: schedule_delayed_work(&m21_poll_work, msecs_to_jiffies(12));
 }
 
 """
@@ -143,7 +143,7 @@ probe_extra = """
 \t}
 \tm21_ts = ts;
 \tINIT_DELAYED_WORK(&m21_poll_work, m21_mip4_poll_fn);
-\tschedule_delayed_work(&m21_poll_work, msecs_to_jiffies(6000));
+\t// disabled ghost-spam: schedule_delayed_work(&m21_poll_work, msecs_to_jiffies(6000));
 """
 s = s[:idx] + probe_extra + s[idx:]
 open(p, "w").write(s)
