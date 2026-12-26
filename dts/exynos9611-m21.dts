@@ -21,7 +21,7 @@
 		#size-cells = <1>;
 		ranges;
 
-		bootargs = "loglevel=7 console=tty0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused panic=0 maxcpus=4";
+		bootargs = "loglevel=7 console=tty0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused panic=0";
 
 		framebuffer0: framebuffer@ca000000 {
 			compatible = "simple-framebuffer";
@@ -208,7 +208,7 @@
 	tsp_irq: tsp-irq-pins {
 		samsung,pins = "gpa0-0";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
 	};
 
