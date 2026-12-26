@@ -102,16 +102,15 @@ poller = """static void m21_mip4_poll_fn(struct work_struct *work)
 """
 s = s[:m_open.start()] + poller + s[m_open.start():]
 
-# 5. In mip4_probe: Dump gpp1/gpg3/i2c4 HW regs + force gpg3-1 HIGH if needed + read pname/fw + start poller
+# 5. In mip4_probe: Read pname/fw + dummy 0x55 NACK check + gpg3-1 power-cycle if pname==0 + start poller
 anchor = 'dev_err(&ts->client->dev, "mip4_probe_ok:'
 assert anchor in s, "mip4_probe_ok anchor not found"
 idx = s.find("\n", s.find(anchor))
 probe_extra = """
 \t{
-\t\tvoid __iomem *pp = ioremap(0x139b0000, 0x200);
-\t\tvoid __iomem *pi = ioremap(0x13870000, 0x100);
 \t\tu8 c1[2] = { 0x01, 0x00 }, b1[16] = { 0 };
 \t\tu8 c2[2] = { 0x01, 0x20 }, b2[8] = { 0 };
+\t\tu8 dummy = 0;
 \t\tstruct i2c_msg m1[2] = {
 \t\t\t{ .addr = ts->client->addr, .flags = 0, .len = 2, .buf = c1 },
 \t\t\t{ .addr = ts->client->addr, .flags = I2C_M_RD, .len = 16, .buf = b1 },
@@ -120,30 +119,30 @@ probe_extra = """
 \t\t\t{ .addr = ts->client->addr, .flags = 0, .len = 2, .buf = c2 },
 \t\t\t{ .addr = ts->client->addr, .flags = I2C_M_RD, .len = 8, .buf = b2 },
 \t\t};
-\t\tint r1, r2;
-\t\tif (pp) {
-\t\t\tu32 g3c = readl(pp + 0x120), g3d = readl(pp + 0x124);
-\t\t\tdev_err(&ts->client->dev, "mip4_r52_gpp1: con=%08x dat=%08x pud=%08x drv=%08x\\n",
-\t\t\t\treadl(pp + 0x20), readl(pp + 0x24), readl(pp + 0x28), readl(pp + 0x2c));
-\t\t\tdev_err(&ts->client->dev, "mip4_r52_gpg3: con=%08x dat=%08x pud=%08x drv=%08x\\n",
-\t\t\t\tg3c, g3d, readl(pp + 0x128), readl(pp + 0x12c));
-\t\t\tif ((g3c & 0xf0) != 0x10 || !(g3d & 0x02)) {
+\t\tstruct i2c_msg mf[1] = {
+\t\t\t{ .addr = 0x55, .flags = I2C_M_RD, .len = 1, .buf = &dummy },
+\t\t};
+\t\tint r1 = i2c_transfer(ts->client->adapter, m1, 2);
+\t\tint r2 = i2c_transfer(ts->client->adapter, m2, 2);
+\t\tint rf = i2c_transfer(ts->client->adapter, mf, 1);
+\t\tdev_err(&ts->client->dev, "mip4_r53_pre: r1=%d pname=%16ph r2=%d fw=%8ph rf55=%d\\n", r1, b1, r2, b2, rf);
+\t\tif (r1 != 2 || b1[0] == 0) {
+\t\t\tvoid __iomem *pp = ioremap(0x139b0000, 0x200);
+\t\t\tif (pp) {
+\t\t\t\tu32 g3c = readl(pp + 0x120), g3d = readl(pp + 0x124);
 \t\t\t\twritel((g3c & ~0xf0) | 0x10, pp + 0x120);
+\t\t\t\twritel(g3d & ~0x02, pp + 0x124);
+\t\t\t\tmsleep(50);
 \t\t\t\twritel(g3d | 0x02, pp + 0x124);
-\t\t\t\tmsleep(120);
-\t\t\t\tdev_err(&ts->client->dev, "mip4_r52_forced_gpg3: con=%08x dat=%08x gpp1_dat=%08x\\n",
-\t\t\t\t\treadl(pp + 0x120), readl(pp + 0x124), readl(pp + 0x24));
+\t\t\t\tmsleep(150);
+\t\t\t\tiounmap(pp);
 \t\t\t}
-\t\t\tiounmap(pp);
+\t\t\tmemset(b1, 0, sizeof(b1));
+\t\t\tmemset(b2, 0, sizeof(b2));
+\t\t\tr1 = i2c_transfer(ts->client->adapter, m1, 2);
+\t\t\tr2 = i2c_transfer(ts->client->adapter, m2, 2);
+\t\t\tdev_err(&ts->client->dev, "mip4_r53_post: r1=%d pname=%16ph r2=%d fw=%8ph\\n", r1, b1, r2, b2);
 \t\t}
-\t\tif (pi) {
-\t\t\tdev_err(&ts->client->dev, "mip4_r52_i2c4: con=%08x stat=%08x add=%08x ds=%08x lc=%08x\\n",
-\t\t\t\treadl(pi + 0x00), readl(pi + 0x04), readl(pi + 0x08), readl(pi + 0x0c), readl(pi + 0x10));
-\t\t\tiounmap(pi);
-\t\t}
-\t\tr1 = i2c_transfer(ts->client->adapter, m1, 2);
-\t\tr2 = i2c_transfer(ts->client->adapter, m2, 2);
-\t\tdev_err(&ts->client->dev, "mip4_r52_id: r1=%d pname=%16ph r2=%d fw=%8ph\\n", r1, b1, r2, b2);
 \t}
 \tm21_ts = ts;
 \tINIT_DELAYED_WORK(&m21_poll_work, m21_mip4_poll_fn);
@@ -151,4 +150,4 @@ probe_extra = """
 """
 s = s[:idx] + probe_extra + s[idx:]
 open(p, "w").write(s)
-print("MIP4_R52_ALL_OK")
+print("MIP4_R53_ALL_OK")
