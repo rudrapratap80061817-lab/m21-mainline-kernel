@@ -48,10 +48,6 @@
 			no-map;
 		};
 
-		seclog_mem: seclog-mem@c0000000 {
-			reg = <0x0 0xc0000000 0x00080000>;
-			no-map;
-		};
 
 		camera_contig: camera-contig@db900000 {
 			reg = <0x0 0xdb900000 0x00700000>;
@@ -62,15 +58,7 @@
 			reg = <0x0 0xe1900000 0x02000000>;
 			no-map;
 		};
-		modem_if: modem-if@ed000000 {
-			reg = <0x0 0xed000000 0x08a00000>;
-			no-map;
-		};
 
-		cp_ram_logging: cp-ram-logging@f5a00000 {
-			reg = <0x0 0xf5a00000 0x01e00000>;
-			no-map;
-		};
 		el2_earlymem: el2-earlymem@8fe600000 {
 			reg = <0x8 0xfe600000 0x01a00000>;
 			no-map;
@@ -201,7 +189,7 @@
 			compatible = "melfas,mip4_ts";
 			reg = <0x48>;
 			interrupt-parent = <&gpa0>;
-			interrupts = <0 IRQ_TYPE_EDGE_FALLING>;
+			interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&tsp_irq>;
 			avdd-supply = <&tsp_ldo_en>;
