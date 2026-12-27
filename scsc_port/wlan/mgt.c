@@ -5147,7 +5147,7 @@ int slsi_get_public_action_subtype(const struct ieee80211_mgmt *mgmt)
 	int subtype = SLSI_PA_INVALID;
 	/* Vendor specific Public Action (0x09), P2P OUI (0x50, 0x6f, 0x9a), P2P Subtype (0x09) */
 	u8 p2p_pa_frame[5] = { 0x09, 0x50, 0x6f, 0x9a, 0x09 };
-	u8 *action = (u8 *)&mgmt->u.action.u;
+	u8 *action = ((u8 *)&mgmt->u.action) + 1;
 
 	if (memcmp(&action[0], p2p_pa_frame, 5) == 0) {
 		subtype = action[5];
@@ -5174,7 +5174,7 @@ int slsi_p2p_get_go_neg_rsp_status(struct net_device *dev, const struct ieee8021
 {
 	int status = -1;
 	u8 p2p_oui_type[4] = { 0x50, 0x6f, 0x9a, 0x09 };
-	u8 *action = (u8 *)&mgmt->u.action.u;
+	u8 *action = ((u8 *)&mgmt->u.action) + 1;
 	u8 *vendor_ie = &action[7];             /* 1 (0x09), 4 (0x50, 0x6f, 0x9a, 0x09), 1 (0x01), 1 (Dialog Token) */
 	u8 ie_length, elem_idx;
 	u16 attr_length;
@@ -5311,7 +5311,7 @@ u8 slsi_bss_connect_type_get(struct slsi_dev *sdev, const u8 *ie, size_t ie_len)
 
 void slsi_wlan_dump_public_action_subtype(struct slsi_dev *sdev, struct ieee80211_mgmt *mgmt, bool tx)
 {
-	u8 action_code = ((u8 *)&mgmt->u.action.u)[0];
+	u8 action_code = ((u8 *)&mgmt->u.action)[1];
 	u8 action_category = mgmt->u.action.category;
 	char *tx_rx_string = "Received";
 	char wnm_action_fields[28][35] = { "Event Request", "Event Report", "Diagnostic Request",
