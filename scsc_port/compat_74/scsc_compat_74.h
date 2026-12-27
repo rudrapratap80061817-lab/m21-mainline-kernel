@@ -9,6 +9,7 @@
 #include <linux/ktime.h>
 #include <linux/proc_fs.h>
 #include <linux/bitmap.h>
+#include <linux/timer.h>
 #include <linux/arm-smccc.h>
 
 #ifndef SMC_CMD_CONN_IF
@@ -26,6 +27,16 @@ static inline unsigned long exynos_smc(unsigned long cmd, unsigned long a1, unsi
     return res.a0;
 }
 
+#ifndef from_timer
+#define from_timer(var, callback_timer, timer_fieldname) \
+    timer_container_of(var, callback_timer, timer_fieldname)
+#endif
+#ifndef del_timer_sync
+#define del_timer_sync(t) timer_delete_sync(t)
+#endif
+#ifndef SLSI_IS_VIF_INDEX_MHS_DUALSTA
+#define SLSI_IS_VIF_INDEX_MHS_DUALSTA(idx) (0)
+#endif
 #ifndef CONFIG_SCSC_CORE_FW_LOCATION
 #define CONFIG_SCSC_CORE_FW_LOCATION "/lib/firmware"
 #endif
@@ -49,7 +60,6 @@ static inline unsigned long exynos_smc(unsigned long cmd, unsigned long a1, unsi
 #endif
 static inline int usermodehelper_read_lock_wait(long timeout) { return 0; }
 static inline void usermodehelper_read_unlock(void) {}
-
 #ifndef _SCSC_TIMEVAL_DEFINED
 #define _SCSC_TIMEVAL_DEFINED
 struct scsc_timeval { long tv_sec; long tv_usec; };

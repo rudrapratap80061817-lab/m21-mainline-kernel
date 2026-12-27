@@ -3590,18 +3590,18 @@ static struct cfg80211_ops slsi_ops = {
 	.connect = slsi_connect,
 	.disconnect = slsi_disconnect,
 
-	.add_key = slsi_add_key,
-	.del_key = slsi_del_key,
-	.get_key = slsi_get_key,
-	.set_default_key = slsi_set_default_key,
-	.set_default_mgmt_key = slsi_config_default_mgmt_key,
+	/* 7.4-adapt */ .add_key = NULL,
+	/* 7.4-adapt */ .del_key = NULL,
+	/* 7.4-adapt */ .get_key = NULL,
+	/* 7.4-adapt */ .set_default_key = NULL,
+	/* 7.4-adapt */ .set_default_mgmt_key = NULL,
 
-	.set_wiphy_params = slsi_set_wiphy_params,
+	/* 7.4-adapt */ .set_wiphy_params = NULL,
 
-	.del_station = slsi_del_station,
-	.get_station = slsi_get_station,
-	.set_tx_power = slsi_set_tx_power,
-	.get_tx_power = slsi_get_tx_power,
+	/* 7.4-adapt */ .del_station = NULL,
+	/* 7.4-adapt */ .get_station = NULL,
+	/* 7.4-adapt */ .set_tx_power = NULL,
+	/* 7.4-adapt */ .get_tx_power = NULL,
 	.set_power_mgmt = slsi_set_power_mgmt,
 
 	.suspend = slsi_suspend,
@@ -3611,19 +3611,19 @@ static struct cfg80211_ops slsi_ops = {
 	.del_pmksa = slsi_del_pmksa,
 	.flush_pmksa = slsi_flush_pmksa,
 
-	.remain_on_channel = slsi_remain_on_channel,
+	/* 7.4-adapt */ .remain_on_channel = NULL,
 	.cancel_remain_on_channel = slsi_cancel_remain_on_channel,
 
 	.change_bss = slsi_change_bss,
 
 	.start_ap = slsi_start_ap,
-	.change_beacon = slsi_change_beacon,
-	.stop_ap = slsi_stop_ap,
+	/* 7.4-adapt */ .change_beacon = NULL,
+	/* 7.4-adapt */ .stop_ap = NULL,
 
 	.sched_scan_start = slsi_sched_scan_start,
 	.sched_scan_stop = slsi_sched_scan_stop,
 
-	.mgmt_frame_register = slsi_mgmt_frame_register,
+	
 	.mgmt_tx = slsi_mgmt_tx,
 	.mgmt_tx_cancel_wait = slsi_mgmt_tx_cancel_wait,
 	.set_txq_params = slsi_set_txq_params,

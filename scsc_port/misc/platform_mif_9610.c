@@ -1,3 +1,4 @@
+#include "../scsc_compat_74/scsc_compat_74.h"
 /****************************************************************************
  *
  * Copyright (c) 2014 - 2019 Samsung Electronics Co., Ltd. All rights reserved
