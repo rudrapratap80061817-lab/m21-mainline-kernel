@@ -125,21 +125,7 @@ struct scsc_bt_audio_driver {
 };
 
 #endif
-#if 1 /* M21 mainline: expose scsc_bt_audio_driver API */
-struct scsc_bt_audio {
-	struct device			*dev;
-	struct scsc_bt_audio_abox	*abox_virtual;
-	struct scsc_bt_audio_abox	*abox_physical;
-};
-
-struct scsc_bt_audio_driver {
-	const char *name;
-	void (*probe)(struct scsc_bt_audio_driver *driver, struct scsc_bt_audio *bt_audio);
-	void (*remove)(struct scsc_bt_audio *bt_audio);
-};
-
 int scsc_bt_audio_register(struct scsc_bt_audio_driver *driver);
 int scsc_bt_audio_unregister(struct scsc_bt_audio_driver *driver);
-#endif
 
 #endif /* _BT_AUDIO_H */
