@@ -62,8 +62,6 @@ static inline unsigned long exynos_smc(unsigned long cmd, unsigned long a1, unsi
 #ifndef netif_rx_ni
 #define netif_rx_ni netif_rx
 #endif
-static inline int usermodehelper_read_lock_wait(long timeout) { return 0; }
-static inline void usermodehelper_read_unlock(void) {}
 #ifndef _SCSC_TIMEVAL_DEFINED
 #define _SCSC_TIMEVAL_DEFINED
 struct scsc_timeval { long tv_sec; long tv_usec; };
