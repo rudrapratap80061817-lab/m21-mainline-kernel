@@ -14,6 +14,7 @@
 #define SM5713_CHG_REG_STATUS1     0x0D
 #define SM5713_CHG_REG_STATUS2     0x0E
 #define SM5713_CHG_REG_CNTL2       0x14
+#define SM5713_CHG_REG_BSTCNTL1	0x23
 #define SM5713_CHG_OPMODE_CHG_ON   0x05
 #define SM5713_CHG_OPMODE_USB_OTG  0x07
 
@@ -106,6 +107,11 @@ static int m21_sm5713_set_otg(struct m21_sm5713_fg *fg, bool enable)
 	if (cntl2 < 0)
 		return cntl2;
 
+	if (enable) {
+		s32 bst = i2c_smbus_read_byte_data(fg->chg_client, SM5713_CHG_REG_BSTCNTL1);
+		if (bst >= 0)
+			i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_BSTCNTL1, (bst & 0x30) | (0x2 << 6) | 0x7);
+	}
 	val = (cntl2 & 0xF0) | (enable ? SM5713_CHG_OPMODE_USB_OTG : SM5713_CHG_OPMODE_CHG_ON);
 	if (i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_CNTL2, val) < 0)
 		return -EIO;
