@@ -3581,6 +3581,23 @@ exit:
 	return r;
 }
 
+
+static int slsi_add_key_74(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index, enum nl80211_key_type key_type, const u8 *mac_addr, struct key_params *params) {
+    return slsi_add_key(wiphy, wdev->netdev, key_index, key_type == NL80211_KEYTYPE_PAIRWISE, mac_addr, params);
+}
+static int slsi_del_key_74(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index, enum nl80211_key_type key_type, const u8 *mac_addr) {
+    return slsi_del_key(wiphy, wdev->netdev, key_index, key_type == NL80211_KEYTYPE_PAIRWISE, mac_addr);
+}
+static int slsi_set_default_key_74(struct wiphy *wiphy, struct net_device *netdev, int link_id, u8 key_index, bool unicast, bool multicast) {
+    return slsi_set_default_key(wiphy, netdev, key_index, unicast, multicast);
+}
+static int slsi_get_station_74(struct wiphy *wiphy, struct wireless_dev *wdev, const u8 *mac, struct station_info *sinfo) {
+    return slsi_get_station(wiphy, wdev->netdev, mac, sinfo);
+}
+static int slsi_del_station_74(struct wiphy *wiphy, struct wireless_dev *wdev, struct station_del_parameters *params) {
+    return slsi_del_station(wiphy, wdev->netdev, params);
+}
+
 static struct cfg80211_ops slsi_ops = {
 	.add_virtual_intf = slsi_add_virtual_intf,
 	.del_virtual_intf = slsi_del_virtual_intf,

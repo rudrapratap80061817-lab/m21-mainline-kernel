@@ -1379,62 +1379,7 @@ static void slsi_netif_rps_map_clear(struct net_device *dev)
 
 static int slsi_netif_rps_map_set(struct net_device *dev, char *buf, size_t len)
 {
-	struct rps_map *old_map, *map;
-	cpumask_var_t mask;
-	int err, cpu, i;
-	static DEFINE_SPINLOCK(rps_map_lock);
-
-	if (!alloc_cpumask_var(&mask, GFP_KERNEL))
-		return -ENOMEM;
-
-	err = bitmap_parse(buf, len, cpumask_bits(mask), nr_cpumask_bits);
-	if (err) {
-		free_cpumask_var(mask);
-		SLSI_NET_WARN(dev, "CPU bitmap parse failed\n");
-		return err;
-	}
-
-	map = kzalloc(max_t(unsigned int, RPS_MAP_SIZE(cpumask_weight(mask)), L1_CACHE_BYTES), GFP_KERNEL);
-	if (!map) {
-		free_cpumask_var(mask);
-		SLSI_NET_WARN(dev, "CPU mask alloc failed\n");
-		return -ENOMEM;
-	}
-
-	i = 0;
-	for_each_cpu_and(cpu, mask, cpu_online_mask)
-		map->cpus[i++] = cpu;
-
-	if (i) {
-		map->len = i;
-	} else {
-		kfree(map);
-		map = NULL;
-	}
-
-	spin_lock(&rps_map_lock);
-	old_map = rcu_dereference_protected(dev->_rx->rps_map, lockdep_is_held(&rps_map_lock));
-	rcu_assign_pointer(dev->_rx->rps_map, map);
-	spin_unlock(&rps_map_lock);
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-	if (map)
-		static_branch_inc(&rps_needed);
-	if (old_map)
-		static_branch_dec(&rps_needed);
-#else
-	if (map)
-		static_key_slow_inc(&rps_needed);
-	if (old_map)
-		static_key_slow_dec(&rps_needed);
-#endif
-
-	if (old_map)
-		kfree_rcu(old_map, rcu);
-
-	free_cpumask_var(mask);
-	SLSI_NET_INFO(dev, "rps_cpus map set(%s)\n", buf);
-	return len;
+	return 0;
 }
 
 static void slsi_set_multicast_filter_work(struct work_struct *data)
