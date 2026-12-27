@@ -31,7 +31,7 @@ struct m21_sm5713_fg {
 };
 
 
-static void sm5713_unlock_wdt_and_charge(struct i2c_client *chg) {
+static noinline void sm5713_unlock_wdt_and_charge(struct i2c_client *chg) {
     /* Clear expired WDT lock & disable WDT (0x22: 0x40 then 0x00) */
     i2c_smbus_write_byte_data(chg, 0x22, 0x40);
     i2c_smbus_write_byte_data(chg, 0x22, 0x00);
@@ -122,10 +122,12 @@ static int m21_sm5713_set_otg(struct m21_sm5713_fg *fg, bool enable)
 	if (enable) {
 		s32 bst = i2c_smbus_read_byte_data(fg->chg_client, SM5713_CHG_REG_BSTCNTL1);
 		if (bst >= 0)
-			i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_BSTCNTL1, (bst & 0x30) | (0x2 << 6) | 0x7);
+			sm5713_unlock_wdt_and_charge(fg->chg_client);
+	i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_BSTCNTL1, (bst & 0x30) | (0x2 << 6) | 0x7);
 	}
 	val = (cntl2 & 0xF0) | (enable ? SM5713_CHG_OPMODE_USB_OTG : SM5713_CHG_OPMODE_CHG_ON);
-	if (i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_CNTL2, val) < 0)
+	if (sm5713_unlock_wdt_and_charge(fg->chg_client);
+	i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_CNTL2, val) < 0)
 		return -EIO;
 
 	fg->otg_enabled = enable;
