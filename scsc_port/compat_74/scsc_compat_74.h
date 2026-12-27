@@ -15,9 +15,6 @@
 #ifndef SMC_CMD_CONN_IF
 #define SMC_CMD_CONN_IF      (0x82000710UL)
 #endif
-#ifndef EXYNOS_WLBT
-#define EXYNOS_WLBT          (1UL)
-#endif
 #ifndef EXYNOS_SET_CONN_TZPC
 #define EXYNOS_SET_CONN_TZPC (0UL)
 #endif

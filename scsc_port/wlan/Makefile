@@ -1,6 +1,6 @@
 ccflags-y += -I$(srctree)/drivers/misc/samsung/scsc_compat_74 -I$(srctree)/include/scsc -I$(srctree)/drivers/misc/samsung/scsc
 ccflags-y += -include $(srctree)/drivers/misc/samsung/scsc_compat_74/scsc_compat_74.h
-ccflags-y += -DCONFIG_SCSC_WLAN=1 -DCONFIG_SCSC_WLAN_HIP4=1 -DCONFIG_SCSC_WLAN_MAX_INTERFACES=4 -Wno-error -Wno-incompatible-pointer-types-discards-qualifiers -Wno-discarded-qualifiers
+ccflags-y += -DCONFIG_SCSC_WLAN=1 -DCONFIG_SCSC_WLAN_HIP4=1 -DCONFIG_SCSC_WLAN_MAX_INTERFACES=4 -Wno-error -Wno-incompatible-pointer-types-discards-qualifiers
 obj-y += scsc_wlan.o
 scsc_wlan-y += hip4.o
 scsc_wlan-y += hip.o
