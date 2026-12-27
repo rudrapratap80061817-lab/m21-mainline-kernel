@@ -31,18 +31,18 @@
 #define MX_PROCFS_RW_FILE_OPS(name)                                           \
 	static ssize_t mx_procfs_ ## name ## _write(struct file *file, const char __user *user_buf, size_t count, loff_t *ppos); \
 	static ssize_t                      mx_procfs_ ## name ## _read(struct file *file, char __user *user_buf, size_t count, loff_t *ppos); \
-	static const struct file_operations mx_procfs_ ## name ## _fops = { \
-		.read = mx_procfs_ ## name ## _read,                        \
-		.write = mx_procfs_ ## name ## _write,                      \
-		.open = mx_procfs_generic_open,                     \
-		.llseek = generic_file_llseek                                 \
+	static const struct proc_ops mx_procfs_ ## name ## _fops = { \
+		.proc_read = mx_procfs_ ## name ## _read,                        \
+		.proc_write = mx_procfs_ ## name ## _write,                      \
+		.proc_open = mx_procfs_generic_open,                     \
+		.proc_lseek = generic_file_llseek                                 \
 	}
 #define MX_PROCFS_RO_FILE_OPS(name)                                           \
 	static ssize_t                      mx_procfs_ ## name ## _read(struct file *file, char __user *user_buf, size_t count, loff_t *ppos); \
-	static const struct file_operations mx_procfs_ ## name ## _fops = { \
-		.read = mx_procfs_ ## name ## _read,                        \
-		.open = mx_procfs_generic_open,                                  \
-		.llseek = generic_file_llseek                               \
+	static const struct proc_ops mx_procfs_ ## name ## _fops = { \
+		.proc_read = mx_procfs_ ## name ## _read,                        \
+		.proc_open = mx_procfs_generic_open,                                  \
+		.proc_lseek = generic_file_llseek                               \
 	}
 
 

@@ -83,7 +83,7 @@ static int platform_mif_module_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int platform_mif_module_remove(struct platform_device *pdev)
+static void platform_mif_module_remove(struct platform_device *pdev)
 {
 	struct mif_abs_node *mif_node, *next;
 	bool                match = false;

@@ -26,11 +26,11 @@
 	{                                                                                   \
 		return single_open(file, mifprocfs_  ## name ## _show, MIF_PDE_DATA(inode)); \
 	}                                                                                   \
-	static const struct file_operations mifprocfs_ ## name ## _fops = {               \
-		.open = mifprocfs_ ## name ## _open,                                      \
-		.read = seq_read,                                                           \
-		.llseek = seq_lseek,                                                        \
-		.release = single_release,                                                  \
+	static const struct proc_ops mifprocfs_ ## name ## _fops = {               \
+		.proc_open = mifprocfs_ ## name ## _open,                                      \
+		.proc_read = seq_read,                                                           \
+		.proc_lseek = seq_lseek,                                                        \
+		.proc_release = single_release,                                                  \
 	}
 
 #define MIF_PROCFS_SEQ_ADD_FILE(_sdev, name, parent, mode) \
@@ -46,20 +46,20 @@
 #define MIF_PROCFS_RW_FILE_OPS(name)                                           \
 	static ssize_t mifprocfs_ ## name ## _write(struct file *file, const char __user *user_buf, size_t count, loff_t *ppos); \
 	static ssize_t                      mifprocfs_ ## name ## _read(struct file *file, char __user *user_buf, size_t count, loff_t *ppos); \
-	static const struct file_operations mifprocfs_ ## name ## _fops = { \
-		.read = mifprocfs_ ## name ## _read,                        \
-		.write = mifprocfs_ ## name ## _write,                      \
-		.open = mifprocfs_open_file_generic,                     \
-		.llseek = generic_file_llseek                                 \
+	static const struct proc_ops mifprocfs_ ## name ## _fops = { \
+		.proc_read = mifprocfs_ ## name ## _read,                        \
+		.proc_write = mifprocfs_ ## name ## _write,                      \
+		.proc_open = mifprocfs_open_file_generic,                     \
+		.proc_lseek = generic_file_llseek                                 \
 	}
 
 
 #define MIF_PROCFS_RO_FILE_OPS(name)                                           \
 	static ssize_t                      mifprocfs_ ## name ## _read(struct file *file, char __user *user_buf, size_t count, loff_t *ppos); \
-	static const struct file_operations mifprocfs_ ## name ## _fops = { \
-		.read = mifprocfs_ ## name ## _read,                        \
-		.open = mifprocfs_open_file_generic,                     \
-		.llseek = generic_file_llseek                                 \
+	static const struct proc_ops mifprocfs_ ## name ## _fops = { \
+		.proc_read = mifprocfs_ ## name ## _read,                        \
+		.proc_open = mifprocfs_open_file_generic,                     \
+		.proc_lseek = generic_file_llseek                                 \
 	}
 
 #define MIF_PROCFS_SET_UID_GID(_entry) \
