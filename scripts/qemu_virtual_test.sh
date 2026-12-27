@@ -19,7 +19,6 @@ inject = """
         #size-cells = <0x02>;
         ranges;
         wlbt_rmem: wlbt_rmem@70000000 {
-            compatible = "exynos,wifibt_if";
             reg = <0x00 0x70000000 0x00 0x1000000>;
             no-map;
         };

@@ -1665,7 +1665,7 @@ static int __init platform_mif_wifibt_if_reserved_mem_setup(struct reserved_mem 
 	sharedmem_size = remem->size;
 	return 0;
 }
-RESERVEDMEM_OF_DECLARE(wifibt_if, "exynos,wifibt_if", platform_mif_wifibt_if_reserved_mem_setup);
+/* Disabled on Linux 7.4 (causes fdt_validate_reserved_mem_node panic); resolved via memory-region in probe */
 #endif
 
 struct scsc_mif_abs *platform_mif_create(struct platform_device *pdev)
@@ -1751,13 +1751,26 @@ struct scsc_mif_abs *platform_mif_create(struct platform_device *pdev)
 	/* If CONFIG_OF_RESERVED_MEM is not defined, sharedmem values should be
 	 * parsed from the scsc_wifibt binding
 	 */
-	if (of_property_read_u32(pdev->dev.of_node, "sharedmem-base", &sharedmem_base)) {
+	
+	{
+		struct device_node *rmem_np = of_parse_phandle(pdev->dev.of_node, "memory-region", 0);
+		if (rmem_np) {
+			struct reserved_mem *rmem = of_reserved_mem_lookup(rmem_np);
+			of_node_put(rmem_np);
+			if (rmem) {
+				sharedmem_base = rmem->base;
+				sharedmem_size = rmem->size;
+				SCSC_TAG_INFO_DEV(PLAT_MIF, platform->dev, "wlbt_rmem lookup OK: base=%#llx size=%#zx\n", (unsigned long long)rmem->base, (size_t)rmem->size);
+			}
+		}
+	}
+	if (!sharedmem_base && of_property_read_u32(pdev->dev.of_node, "sharedmem-base", &sharedmem_base)) {
 		err = -EINVAL;
 		goto error_exit;
 	}
 	platform->mem_start = sharedmem_base;
 
-	if (of_property_read_u32(pdev->dev.of_node, "sharedmem-size", &sharedmem_size)) {
+	if (!sharedmem_size && of_property_read_u32(pdev->dev.of_node, "sharedmem-size", &sharedmem_size)) {
 		err = -EINVAL;
 		goto error_exit;
 	}
