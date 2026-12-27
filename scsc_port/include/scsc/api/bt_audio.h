@@ -124,13 +124,8 @@ struct scsc_bt_audio_driver {
 	void (*remove)(struct scsc_bt_audio *bt_audio);
 };
 
-phys_addr_t scsc_bt_audio_get_paddr_buf(bool tx);
-unsigned int scsc_bt_audio_get_rate(int id);
-int scsc_bt_audio_register(struct device *dev,
-		int (*dev_iommu_map)(struct device *, phys_addr_t, size_t),
-		void (*dev_iommu_unmap)(struct device *, size_t));
-int scsc_bt_audio_unregister(struct device *dev);
-#else
+#endif
+#if 1 /* M21 mainline: expose scsc_bt_audio_driver API */
 struct scsc_bt_audio {
 	struct device			*dev;
 	struct scsc_bt_audio_abox	*abox_virtual;
