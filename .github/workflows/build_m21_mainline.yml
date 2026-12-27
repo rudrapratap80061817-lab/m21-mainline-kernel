@@ -384,8 +384,97 @@ jobs:
           make ARCH=arm64 LLVM=1 defconfig m21_mainline.config
           ./scripts/config --enable DRM_PANFROST --enable FB_SIMPLE --enable FRAMEBUFFER_CONSOLE --enable INPUT_UINPUT --enable I2C_S3C2410 --enable I2C_GPIO --enable TOUCHSCREEN_MELFAS_MIP4 --enable USB_XHCI_HCD --enable USB_XHCI_PLAT --enable USB_DWC3_DUAL_ROLE --enable USB_STORAGE --enable USB_UAS --enable USB_HID --enable HID_GENERIC --enable USB_ANNOUNCE_NEW_DEVICES --enable I2C_CHARDEV --enable USB_RTL8152 --enable USB_NET_CDCETHER --enable USB_NET_RNDIS_HOST --enable RFKILL --enable CFG80211 --enable CRYPTO_AES --enable CRYPTO_CCM --enable CRYPTO_GCM --enable CRYPTO_CMAC --enable CRYPTO_SHA256 --enable MAC80211 --enable RTL8XXXU --enable RTW88 --enable RTW88_USB --enable ATH9K_HTC --enable MT76_USB --enable BT --enable BT_HCIBTUSB --enable EXYNOS_THERMAL --enable THERMAL_OF --enable CPUFREQ_DT --enable SND_SOC_RT5665 --enable SND_SOC_RT5510 --enable MFD_SEC_CORE --enable REGULATOR_S2MPS11 --enable COMMON_CLK_S2MPS11 --enable BLK_DEV_SD --enable EFI_PARTITION --enable EXT4_FS --disable SCSI_UFS_CRYPTO --enable F2FS_FS --enable F2FS_FS_XATTR --enable F2FS_FS_POSIX_ACL --enable F2FS_FS_SECURITY --enable BLK_DEV_LOOP --enable EXT4_FS_POSIX_ACL --enable EXT4_FS_SECURITY --enable OVERLAY_FS --enable AUTOFS_FS --enable TMPFS_POSIX_ACL --enable TMPFS_XATTR --enable FUSE_FS --enable DEVTMPFS --enable DEVTMPFS_MOUNT --enable CGROUPS --enable CGROUP_BPF --enable BPF_SYSCALL --enable MEMCG --enable BLK_CGROUP --enable CGROUP_PIDS --enable CGROUP_SCHED --enable FAIR_GROUP_SCHED --enable FHANDLE --enable EPOLL --enable SIGNALFD --enable TIMERFD --enable INOTIFY_USER --enable FANOTIFY --enable SECCOMP --enable SECCOMP_FILTER --enable PSI --enable SWAP --enable ZRAM --enable ZRAM_BACKEND_LZ4 --enable CRYPTO_LZ4 --enable LZ4_COMPRESS --enable LZ4_DECOMPRESS --enable DRM_FBDEV_EMULATION --enable DRM_SIMPLEDRM --enable INPUT_EVDEV --enable VT --enable UNIX --enable INET --enable IPV6 --enable NETFILTER --enable USB_CONFIGFS --enable USB_CONFIGFS_RNDIS --enable USB_CONFIGFS_ECM --enable USB_ETH --enable RD_GZIP --enable PREEMPT --enable HZ_1000 --enable PM_DEVFREQ --enable DEVFREQ_GOV_SIMPLE_ONDEMAND --enable EXYNOS_MBOX --enable EXYNOS_ACPM_PROTOCOL --enable MMC_DW --enable MMC_DW_EXYNOS --enable TRANSPARENT_HUGEPAGE --enable TRANSPARENT_HUGEPAGE_ALWAYS --enable KSM --enable CPU_FREQ_DEFAULT_GOV_SCHEDUTIL --enable CPU_FREQ_GOV_PERFORMANCE --enable TCP_CONG_BBR --enable DEFAULT_BBR --enable NET_SCH_FQ --enable MQ_IOSCHED_KYBER --enable IOSCHED_BFQ --enable SND_USB_AUDIO --enable SND_USB --enable PREEMPT --enable HZ_1000 --enable PM_DEVFREQ --enable DEVFREQ_GOV_SIMPLE_ONDEMAND --enable EXYNOS_MBOX --enable EXYNOS_ACPM_PROTOCOL --enable MMC_DW --enable MMC_DW_EXYNOS
           make ARCH=arm64 LLVM=1 olddefconfig
+          ./scripts/config --enable SERIAL_AMBA_PL011 --enable SERIAL_AMBA_PL011_CONSOLE --enable BLK_DEV_INITRD --enable RD_GZIP && make ARCH=arm64 LLVM=1 olddefconfig
           make -j$(nproc) ARCH=arm64 LLVM=1 CC="ccache clang" Image exynos/exynos9611-m21.dtb
           ls -lh arch/arm64/boot/Image arch/arm64/boot/dts/exynos/exynos9611-m21.dtb
+
+      - name: Virtual QEMU ARM64 Driver Test (SCSC Wi-Fi + DTB Audit)
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm device-tree-compiler busybox-static cpio
+          echo "=== [DTB AUDIT] COMPILED M21 DTB SCSC & USB ==="
+          dtc -I dtb -O dts -o /tmp/m21_out.dts linux/arch/arm64/boot/dts/exynos/exynos9611-m21.dtb 2>/dev/null
+          grep -nE -A 14 "wlbt_rmem@|scsc_wifibt@|dr_mode" /tmp/m21_out.dts | head -n 60
+
+          echo "=== [QEMU] BUILDING VIRTUAL DTB WITH SCSC_WIFIBT + WLBT_RMEM ==="
+          qemu-system-aarch64 -M virt,dumpdtb=/tmp/virt.dtb -cpu cortex-a53 -m 1024 -nographic
+          dtc -I dtb -O dts -o /tmp/virt.dts /tmp/virt.dtb 2>/dev/null
+          python3 - << 'PYEOF'
+          dts = open("/tmp/virt.dts").read()
+          inject = """
+          	reserved-memory {
+          		#address-cells = <0x02>;
+          		#size-cells = <0x02>;
+          		ranges;
+          		wlbt_rmem: wlbt_rmem@70000000 {
+          			compatible = "exynos,wifibt_if";
+          			reg = <0x00 0x70000000 0x00 0x1000000>;
+          			no-map;
+          		};
+          		scsc_mmio_rsv: scsc_mmio_rsv@71000000 {
+          			reg = <0x00 0x71000000 0x00 0x100000>;
+          			no-map;
+          		};
+          	};
+          	pmu_system_controller: syscon@71010000 { compatible = "syscon"; reg = <0x00 0x71010000 0x00 0x10000>; };
+          	baaw_p_wlbt: syscon@71020000 { compatible = "syscon"; reg = <0x00 0x71020000 0x00 0x10000>; };
+          	dbus_baaw: syscon@71030000 { compatible = "syscon"; reg = <0x00 0x71030000 0x00 0x10000>; };
+          	pbus_baaw: syscon@71040000 { compatible = "syscon"; reg = <0x00 0x71040000 0x00 0x10000>; };
+          	wlbt_remap: syscon@71050000 { compatible = "syscon"; reg = <0x00 0x71050000 0x00 0x10000>; };
+          	boot_cfg: syscon@71060000 { compatible = "syscon"; reg = <0x00 0x71060000 0x00 0x10000>; };
+          	scsc_wifibt@71000000 {
+          		compatible = "samsung,scsc_wifibt";
+          		reg = <0x00 0x71000000 0x00 0x10000>;
+          		interrupts = <0x00 0x28 0x04>, <0x00 0x29 0x04>, <0x00 0x2a 0x04>, <0x00 0x2b 0x04>, <0x00 0x2c 0x04>;
+          		memory-region = <&wlbt_rmem>;
+          		sharedmem-base = <0x70000000>;
+          		sharedmem-size = <0x1000000>;
+          		samsung,syscon-phandle = <&pmu_system_controller>;
+          		samsung,baaw_p_wlbt-syscon-phandle = <&baaw_p_wlbt>;
+          		samsung,dbus_baaw-syscon-phandle = <&dbus_baaw>;
+          		samsung,pbus_baaw-syscon-phandle = <&pbus_baaw>;
+          		samsung,wlbt_remap-syscon-phandle = <&wlbt_remap>;
+          		samsung,boot_cfg-syscon-phandle = <&boot_cfg>;
+          		status = "okay";
+          	};
+          """
+          idx = dts.rfind("};")
+          open("/tmp/virt.dts", "w").write(dts[:idx] + inject + "
+};
+")
+          PYEOF
+          dtc -I dts -O dtb -o /tmp/virt-m21.dtb /tmp/virt.dts 2>/dev/null
+
+          echo "=== [QEMU] BUILDING INITRAMFS ==="
+          rm -rf /tmp/initrd && mkdir -p /tmp/initrd/bin /tmp/initrd/proc /tmp/initrd/sys /tmp/initrd/dev
+          cp /bin/busybox /tmp/initrd/bin/busybox
+          for cmd in sh mount dmesg grep ip ls cat poweroff sleep tail; do
+            ln -s busybox /tmp/initrd/bin/$cmd
+          done
+          cat << 'INITEOF' > /tmp/initrd/init
+          #!/bin/sh
+          mount -t proc proc /proc
+          mount -t sysfs sysfs /sys
+          mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+          sleep 2
+          echo "=== [QEMU] KERNEL ==="
+          cat /proc/version
+          echo "=== [QEMU] SCSC / WLBT / SLSI / WLAN DMESG ==="
+          dmesg | grep -iE "scsc|wlbt|mif|mx140|slsi|wlan|wifibt|reserved|BUG|Oops|Call trace|panic|failed" | tail -n 120
+          echo "=== [QEMU] IP LINK ==="
+          ip link show
+          echo "=== [QEMU] SYSFS SCSC ==="
+          ls -la /sys/bus/platform/devices/ | grep -iE "scsc|wifibt" || true
+          ls -la /sys/class/net/ || true
+          echo "=== [QEMU] DONE ==="
+          poweroff -f
+          INITEOF
+          chmod +x /tmp/initrd/init
+          (cd /tmp/initrd && find . | cpio -H newc -o 2>/dev/null | gzip > /tmp/initrd.cpio.gz)
+
+          echo "=== [QEMU] BOOTING COMPILED 7.4 KERNEL ==="
+          timeout 45 qemu-system-aarch64 -M virt -cpu cortex-a53 -m 1024 -nographic -no-reboot             -kernel linux/arch/arm64/boot/Image             -dtb /tmp/virt-m21.dtb             -initrd /tmp/initrd.cpio.gz             -append "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init loglevel=7" || true
 
       - name: Build uniLoader Payload & Repack Samsung boot.img (59 MiB AVB)
         run: |
