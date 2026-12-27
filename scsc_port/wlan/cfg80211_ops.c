@@ -3629,11 +3629,11 @@ static struct cfg80211_ops slsi_ops = {
 	.flush_pmksa = slsi_flush_pmksa,
 
 	/* 7.4-adapt */ .remain_on_channel = NULL,
-	.cancel_remain_on_channel = slsi_cancel_remain_on_channel,
+	/* 7.4-adapt */ .cancel_remain_on_channel = NULL,
 
 	.change_bss = slsi_change_bss,
 
-	.start_ap = slsi_start_ap,
+	/* 7.4-adapt */ .start_ap = NULL,
 	/* 7.4-adapt */ .change_beacon = NULL,
 	/* 7.4-adapt */ .stop_ap = NULL,
 
