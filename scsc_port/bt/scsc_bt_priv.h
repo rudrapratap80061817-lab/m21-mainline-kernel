@@ -1,3 +1,6 @@
+#ifndef mmiowb
+#define mmiowb() wmb()
+#endif
 /****************************************************************************
  *
  *       Internal BT driver definitions

@@ -803,10 +803,10 @@ int slsi_sm_bt_service_start(void)
 	 */
 	if (audio_driver != NULL) {
 
-		bt_service.abox_ref = (scsc_mifram_ref)SCSC_BAAW1_OFFSET;
+		bt_service.abox_ref = 0;
 
 		/* get the physical address & size of the region allocated in DTB */
-		scsc_mx_service_get_abox_shared_mem(bt_service.service, (void **)&btaboxdata);
+		btaboxdata = NULL;
 
 		if (btaboxdata) {
 			bt_audio.abox_virtual = bt_module_map_region(btaboxdata->btaboxmem_start,
