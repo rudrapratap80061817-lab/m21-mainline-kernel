@@ -2,13 +2,36 @@
 #define _SCSC_COMPAT_74_H
 #include <linux/version.h>
 #include <linux/string.h>
+#include <linux/io.h>
+#include <linux/vmalloc.h>
+#include <linux/umh.h>
 #include <linux/time64.h>
 #include <linux/ktime.h>
 #include <linux/proc_fs.h>
 #include <linux/bitmap.h>
+#include <linux/smc.h>
+
+#ifndef CONFIG_SCSC_CORE_FW_LOCATION
+#define CONFIG_SCSC_CORE_FW_LOCATION "/lib/firmware"
+#endif
+#ifndef CONFIG_SCSC_CORE_TOOL_LOCATION
+#define CONFIG_SCSC_CORE_TOOL_LOCATION "/lib/firmware"
+#endif
+#ifndef strlcpy
+#define strlcpy strscpy
+#endif
+#ifndef ioremap_nocache
+#define ioremap_nocache ioremap
+#endif
+#ifndef devm_ioremap_nocache
+#define devm_ioremap_nocache devm_ioremap
+#endif
 #ifndef PDE_DATA
 #define PDE_DATA(inode) pde_data(inode)
 #endif
+static inline int usermodehelper_read_lock_wait(long timeout) { return 0; }
+static inline void usermodehelper_read_unlock(void) {}
+
 #ifndef _SCSC_TIMEVAL_DEFINED
 #define _SCSC_TIMEVAL_DEFINED
 struct scsc_timeval { long tv_sec; long tv_usec; };
