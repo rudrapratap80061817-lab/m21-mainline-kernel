@@ -1759,7 +1759,7 @@ void slsi_rx_channel_switched_ind(struct slsi_dev *sdev, struct net_device *dev,
 	ndev_vif->ap.channel_freq = freq; /* updated for GETSTAINFO */
 	ndev_vif->chan = chandef.chan;
 	ndev_vif->chandef_saved = chandef;
-	cfg80211_ch_switch_notify(dev, &chandef);
+	cfg80211_ch_switch_notify(dev, &chandef, 0);
 	SLSI_MUTEX_UNLOCK(ndev_vif->vif_mutex);
 	kfree_skb(skb);
 }
@@ -2141,8 +2141,8 @@ void slsi_rx_roamed_ind(struct slsi_dev *sdev, struct net_device *dev, struct sk
 		 * If bss pointer is given in roam_info, cfg80211 bss
 		 * data base goes bad and results in random panic.
 		 */
-		roam_info.channel = ndev_vif->sta.sta_bss->channel;
-		roam_info.bssid = peer->address;
+		roam_info.links[0].channel = ndev_vif->sta.sta_bss->channel;
+		roam_info.links[0].bssid = peer->address;
 		roam_info.req_ie = assoc_ie;
 		roam_info.req_ie_len = assoc_ie_len;
 		roam_info.resp_ie = assoc_rsp_ie;
@@ -2640,7 +2640,7 @@ void slsi_rx_connected_ind(struct slsi_dev *sdev, struct net_device *dev, struct
 			goto exit_with_lock;
 		}
 
-		cfg80211_new_sta(dev, peer->address, &peer->sinfo, GFP_KERNEL);
+		cfg80211_new_sta(dev->ieee80211_ptr, peer->address, &peer->sinfo, GFP_KERNEL);
 
 		if (ndev_vif->ap.privacy) {
 			peer->connected_state = SLSI_STA_CONN_STATE_DOING_KEY_CONFIG;
@@ -3073,8 +3073,8 @@ void slsi_rx_connect_ind(struct slsi_dev *sdev, struct net_device *dev, struct s
 			 * If bss pointer is given in roam_info, cfg80211 bss
 			 * data base goes bad and results in random panic.
 			 */
-			roam_info.channel = ndev_vif->sta.sta_bss->channel;
-			roam_info.bssid = ndev_vif->sta.sta_bss->bssid;
+			roam_info.links[0].channel = ndev_vif->sta.sta_bss->channel;
+			roam_info.links[0].bssid = ndev_vif->sta.sta_bss->bssid;
 			roam_info.req_ie = assoc_ie;
 			roam_info.req_ie_len = assoc_ie_len;
 			roam_info.resp_ie = assoc_rsp_ie;

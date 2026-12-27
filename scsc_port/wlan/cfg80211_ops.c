@@ -2778,7 +2778,7 @@ int slsi_start_ap(struct wiphy *wiphy, struct net_device *dev,
 
 	r = slsi_mlme_start(sdev, dev, dev->dev_addr, settings, wpa_ie_pos, wmm_ie_pos, append_vht_ies);
 
-	cfg80211_ch_switch_notify(dev, &settings->chandef);
+	cfg80211_ch_switch_notify(dev, &settings->chandef, 0);
 
 #ifdef CONFIG_SCSC_WLAN_WIFI_SHARING
 	if (r == 0)
@@ -3590,16 +3590,16 @@ static struct cfg80211_ops slsi_ops = {
 	.connect = slsi_connect,
 	.disconnect = slsi_disconnect,
 
-	/* 7.4-adapt */ .add_key = NULL,
-	/* 7.4-adapt */ .del_key = NULL,
+	.add_key = slsi_add_key_74,
+	.del_key = slsi_del_key_74,
 	/* 7.4-adapt */ .get_key = NULL,
-	/* 7.4-adapt */ .set_default_key = NULL,
+	.set_default_key = slsi_set_default_key_74,
 	/* 7.4-adapt */ .set_default_mgmt_key = NULL,
 
 	/* 7.4-adapt */ .set_wiphy_params = NULL,
 
-	/* 7.4-adapt */ .del_station = NULL,
-	/* 7.4-adapt */ .get_station = NULL,
+	.del_station = slsi_del_station_74,
+	.get_station = slsi_get_station_74,
 	/* 7.4-adapt */ .set_tx_power = NULL,
 	/* 7.4-adapt */ .get_tx_power = NULL,
 	.set_power_mgmt = slsi_set_power_mgmt,
@@ -3624,7 +3624,7 @@ static struct cfg80211_ops slsi_ops = {
 	.sched_scan_stop = slsi_sched_scan_stop,
 
 	
-	.mgmt_tx = slsi_mgmt_tx,
+	.mgmt_tx = NULL,
 	.mgmt_tx_cancel_wait = slsi_mgmt_tx_cancel_wait,
 	.set_txq_params = slsi_set_txq_params,
 #ifdef CONFIG_SCSC_WLAN_SAE_CONFIG
@@ -3637,7 +3637,7 @@ static struct cfg80211_ops slsi_ops = {
 #endif
 	.update_ft_ies = slsi_update_ft_ies,
 	.tdls_oper = slsi_tdls_oper,
-	.set_monitor_channel = slsi_set_monitor_channel,
+	.set_monitor_channel = NULL,
 	.set_qos_map = slsi_set_qos_map,
 	.channel_switch = slsi_channel_switch
 };

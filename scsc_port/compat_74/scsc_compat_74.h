@@ -10,6 +10,12 @@
 #include <linux/proc_fs.h>
 #include <linux/bitmap.h>
 #include <linux/timer.h>
+#include <linux/if_arp.h>
+#ifndef ktime_to_timespec
+#define timespec timespec64
+#define ktime_to_timespec ktime_to_timespec64
+#endif
+
 #include <linux/arm-smccc.h>
 
 #ifndef SMC_CMD_CONN_IF
@@ -32,7 +38,7 @@ static inline unsigned long exynos_smc(unsigned long cmd, unsigned long a1, unsi
 #define del_timer_sync(t) timer_delete_sync(t)
 #endif
 #ifndef SLSI_IS_VIF_INDEX_MHS_DUALSTA
-#define SLSI_IS_VIF_INDEX_MHS_DUALSTA(idx) (0)
+#define SLSI_IS_VIF_INDEX_MHS_DUALSTA(...) (0)
 #endif
 #ifndef CONFIG_SCSC_CORE_FW_LOCATION
 #define CONFIG_SCSC_CORE_FW_LOCATION "/lib/firmware"

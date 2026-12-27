@@ -524,7 +524,7 @@ static void write_wifi_version_info_file(struct slsi_dev *sdev)
 
 	SLSI_INFO(sdev, "Succeed to write firmware/host information to .wifiver.info\n");
 #else
-	SLSI_UNUSED_PARAMETER(filepath);
+	SLSI_UNUSED_PARAMETER("/lib/firmware/mac.info");
 #endif
 }
 
@@ -2977,7 +2977,7 @@ void slsi_vif_deactivated(struct slsi_dev *sdev, struct net_device *dev)
 
 		if (peer && peer->valid) {
 			if (ndev_vif->vif_type == FAPI_VIFTYPE_AP && peer->assoc_ie)
-				cfg80211_del_sta(dev, peer->address, GFP_KERNEL);
+				cfg80211_del_sta(dev,->ieee80211_ptr, peer->address, GFP_KERNEL);
 
 			slsi_spinlock_lock(&ndev_vif->peer_lock);
 			slsi_peer_remove(sdev, dev, peer);
@@ -3597,7 +3597,7 @@ int slsi_handle_disconnect(struct slsi_dev *sdev, struct net_device *dev, u8 *pe
 		if (((peer->connected_state == SLSI_STA_CONN_STATE_CONNECTED) ||
 				(peer->connected_state == SLSI_STA_CONN_STATE_DOING_KEY_CONFIG)) &&
 				!(peer->is_wps))
-			cfg80211_del_sta(dev, peer->address, GFP_KERNEL);
+			cfg80211_del_sta(dev,->ieee80211_ptr, peer->address, GFP_KERNEL);
 
 		slsi_spinlock_lock(&ndev_vif->peer_lock);
 		slsi_peer_remove(sdev, dev, peer);
