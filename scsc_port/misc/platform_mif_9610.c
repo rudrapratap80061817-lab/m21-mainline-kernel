@@ -1,3 +1,4 @@
+#include <linux/of_irq.h>
 #include "../scsc_compat_74/scsc_compat_74.h"
 /****************************************************************************
  *
@@ -1835,7 +1836,9 @@ struct scsc_mif_abs *platform_mif_create(struct platform_device *pdev)
 		struct resource *irq_res;
 		int             irqtag;
 
-		irq_res = platform_get_resource(pdev, IORESOURCE_IRQ, i);
+		static struct resource irq_res_buf;
+		memset(&irq_res_buf, 0, sizeof(irq_res_buf));
+		irq_res = (of_irq_to_resource(pdev->dev.of_node, i, &irq_res_buf) > 0) ? &irq_res_buf : NULL;
 		if (!irq_res) {
 			SCSC_TAG_ERR_DEV(PLAT_MIF, platform->dev, "No IRQ resource at index %d\n", i);
 			err = -ENOENT;
