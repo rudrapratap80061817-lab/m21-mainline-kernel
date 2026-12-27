@@ -44,6 +44,7 @@
 
 	reserved-memory {
 	wlbt_rmem: wlbt_rmem@8fd600000 {
+		compatible = "exynos,wifibt_if";
 		reg = <0x8 0xfd600000 0x0 0x1000000>;
 		no-map;
 	};
@@ -316,12 +317,14 @@
 			     <GIC_SPI 0x49 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "MBOX", "ALIVE", "WDOG", "CFG_REQ";
 		memory-region = <&wlbt_rmem>;
+		sharedmem-base = <0xfd600000>;
+		sharedmem-size = <0x1000000>;
 		samsung,syscon-phandle = <&pmu_system_controller>;
-		samsung,baaw_p_wlbt-phandle = <&baaw_p_wlbt>;
-		samsung,dbus_baaw-phandle = <&dbus_baaw>;
-		samsung,pbus_baaw-phandle = <&pbus_baaw>;
-		samsung,wlbt_remap-phandle = <&wlbt_remap>;
-		samsung,boot_cfg-phandle = <&boot_cfg>;
+		samsung,baaw_p_wlbt-syscon-phandle = <&baaw_p_wlbt>;
+		samsung,dbus_baaw-syscon-phandle = <&dbus_baaw>;
+		samsung,pbus_baaw-syscon-phandle = <&pbus_baaw>;
+		samsung,wlbt_remap-syscon-phandle = <&wlbt_remap>;
+		samsung,boot_cfg-syscon-phandle = <&boot_cfg>;
 		status = "okay";
 	};
 };
