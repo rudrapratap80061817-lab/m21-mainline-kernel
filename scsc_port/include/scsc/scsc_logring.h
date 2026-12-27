@@ -417,7 +417,7 @@ int scsc_printk_bin(int force, int tag, int dlev, const void *start, size_t len)
 #define SCSC_TAG_LVL(tag, lvl, fmt, args...)	\
 	do {\
 		if ((lvl) < 7)\
-			dev_printk_emit((lvl), NULL, fmt, ## args);\
+			printk(fmt, ## args);\
 	} while (0)
 #else
 #define SCSC_TAG_DEV_LVL(tag, lvl, dev, fmt, args...) \
