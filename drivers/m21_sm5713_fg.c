@@ -30,6 +30,18 @@ struct m21_sm5713_fg {
 	bool otg_enabled;
 };
 
+
+static void sm5713_unlock_wdt_and_charge(struct i2c_client *chg) {
+    /* Clear expired WDT lock & disable WDT (0x22: 0x40 then 0x00) */
+    i2c_smbus_write_byte_data(chg, 0x22, 0x40);
+    i2c_smbus_write_byte_data(chg, 0x22, 0x00);
+    /* VBUS input limit 1500mA (0x38), CHG current 1800mA (0x22) */
+    i2c_smbus_write_byte_data(chg, 0x15, 0x38);
+    i2c_smbus_write_byte_data(chg, 0x18, 0x22);
+    /* Enable ENQ4FET (CNTL1 0x13 bit 3 = 0x08) */
+    i2c_smbus_write_byte_data(chg, 0x13, i2c_smbus_read_byte_data(chg, 0x13) | 0x08);
+}
+
 static int m21_sm5713_get_soc(struct i2c_client *client)
 {
 	s32 raw = i2c_smbus_read_word_data(client, SM5713_FG_REG_SOC);

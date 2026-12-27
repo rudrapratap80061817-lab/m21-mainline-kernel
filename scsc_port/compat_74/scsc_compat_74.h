@@ -36,6 +36,7 @@ static inline unsigned long exynos_smc(unsigned long cmd, unsigned long a1, unsi
 #endif
 #ifndef del_timer_sync
 #define del_timer_sync(t) timer_delete_sync(t)
+#define del_timer(t) timer_delete(t)
 #endif
 #ifndef SLSI_IS_VIF_INDEX_MHS_DUALSTA
 #define SLSI_IS_VIF_INDEX_MHS_DUALSTA(...) (0)

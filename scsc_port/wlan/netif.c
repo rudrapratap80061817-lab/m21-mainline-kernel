@@ -1367,14 +1367,7 @@ static void slsi_if_setup(struct net_device *dev)
 
 static void slsi_netif_rps_map_clear(struct net_device *dev)
 {
-	struct rps_map *map;
-
-	map = rcu_dereference_protected(dev->_rx->rps_map, 1);
-	if (map) {
-		RCU_INIT_POINTER(dev->_rx->rps_map, NULL);
-		kfree_rcu(map, rcu);
-		SLSI_NET_INFO(dev, "clear rps_cpus map\n");
-	}
+	return;
 }
 
 static int slsi_netif_rps_map_set(struct net_device *dev, char *buf, size_t len)
