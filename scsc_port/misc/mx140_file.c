@@ -565,6 +565,20 @@ int __mx140_request_firmware(struct scsc_mx *mx, char *path, const struct firmwa
 	}
 	scsc_mx_request_firmware_mutex_lock(mx);
 	scsc_mx_request_firmware_wake_lock(mx);
+		{
+		const char *clean = path;
+		while (strncmp(clean, "../", 3) == 0)
+			clean += 3;
+		if (strncmp(clean, "etc/wifi/", 9) == 0)
+			clean += 9;
+		else if (strncmp(clean, "vendor/etc/wifi/", 16) == 0)
+			clean += 16;
+		else if (strncmp(clean, "/vendor/etc/wifi/", 17) == 0)
+			clean += 17;
+		else if (strncmp(clean, "/lib/firmware/", 14) == 0)
+			clean += 14;
+		path = (char *)clean;
+	}
 	ret = request_firmware(firmp, path, dev);
 	scsc_mx_request_firmware_wake_unlock(mx);
 	scsc_mx_request_firmware_mutex_unlock(mx);
