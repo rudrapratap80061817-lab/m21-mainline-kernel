@@ -122,7 +122,6 @@ static int m21_sm5713_set_otg(struct m21_sm5713_fg *fg, bool enable)
 	if (enable) {
 		s32 bst = i2c_smbus_read_byte_data(fg->chg_client, SM5713_CHG_REG_BSTCNTL1);
 		if (bst >= 0)
-			sm5713_unlock_wdt_and_charge(fg->chg_client);
 			i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_BSTCNTL1, (bst & 0x30) | (0x2 << 6) | 0x7);
 	}
 	val = (cntl2 & 0xF0) | (enable ? SM5713_CHG_OPMODE_USB_OTG : SM5713_CHG_OPMODE_CHG_ON);
@@ -298,6 +297,8 @@ static int m21_sm5713_probe(struct i2c_client *client)
 	fg->last_status = m21_sm5713_get_chg_status(fg);
 	fg->last_soc = m21_sm5713_get_soc(client);
 
+	if (fg->chg_client)
+		sm5713_unlock_wdt_and_charge(fg->chg_client);
 	st1 = fg->chg_client ? i2c_smbus_read_byte_data(fg->chg_client, SM5713_CHG_REG_STATUS1) : -1;
 	st2 = fg->chg_client ? i2c_smbus_read_byte_data(fg->chg_client, SM5713_CHG_REG_STATUS2) : -1;
 	dev_info(&client->dev, "m21_sm5713 probed: soc=%d%% vbat=%dmV usb=%d st1=0x%02x st2=0x%02x\n",
