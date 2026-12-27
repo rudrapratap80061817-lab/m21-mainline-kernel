@@ -50,6 +50,7 @@ inject = """
 		qos_table = <0x664b8 0x186a0 0x62638 0xe4840 0xf78f0 0x82208 0xde2b0 0x196400 0x1fefc8 0xa2d78 0x1a94b0 0x234f10>;
 		smapper_num_banks = <0xb>;
 		smapper_reg = <0x71070000 0x10000>;
+		status = "okay";
 		smapper_bank_table {
 			smapper_bank_0  { bank_num = <0x0>; fw_window_start = <0x82000000>; fw_window_size = <0x100000>; num_entries = <0xa0>; is_large = <0x1>; };
 			smapper_bank_1  { bank_num = <0x1>; fw_window_start = <0x82100000>; fw_window_size = <0x100000>; num_entries = <0xa0>; is_large = <0x1>; };
@@ -64,7 +65,6 @@ inject = """
 			smapper_bank_10 { bank_num = <0xa>; fw_window_start = <0x83600000>; fw_window_size = <0x100000>; num_entries = <0x40>; is_large = <0x0>; };
 		};
 
-        status = "okay";
     };
 """
 idx = dts.rfind("};")
