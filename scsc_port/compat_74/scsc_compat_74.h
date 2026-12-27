@@ -9,7 +9,22 @@
 #include <linux/ktime.h>
 #include <linux/proc_fs.h>
 #include <linux/bitmap.h>
-#include <linux/smc.h>
+#include <linux/arm-smccc.h>
+
+#ifndef SMC_CMD_CONN_IF
+#define SMC_CMD_CONN_IF      (0x82000710UL)
+#endif
+#ifndef EXYNOS_WLBT
+#define EXYNOS_WLBT          (1UL)
+#endif
+#ifndef EXYNOS_SET_CONN_TZPC
+#define EXYNOS_SET_CONN_TZPC (0UL)
+#endif
+static inline unsigned long exynos_smc(unsigned long cmd, unsigned long a1, unsigned long a2, unsigned long a3) {
+    struct arm_smccc_res res;
+    arm_smccc_smc(cmd, a1, a2, a3, 0, 0, 0, 0, &res);
+    return res.a0;
+}
 
 #ifndef CONFIG_SCSC_CORE_FW_LOCATION
 #define CONFIG_SCSC_CORE_FW_LOCATION "/lib/firmware"
@@ -28,6 +43,9 @@
 #endif
 #ifndef PDE_DATA
 #define PDE_DATA(inode) pde_data(inode)
+#endif
+#ifndef netif_rx_ni
+#define netif_rx_ni netif_rx
 #endif
 static inline int usermodehelper_read_lock_wait(long timeout) { return 0; }
 static inline void usermodehelper_read_unlock(void) {}

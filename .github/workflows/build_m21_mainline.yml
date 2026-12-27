@@ -53,6 +53,8 @@ jobs:
           rm -rf drivers/misc/samsung/scsc drivers/misc/samsung/scsc_compat_74 include/scsc
           mkdir -p drivers/misc/samsung
           cp -r ../scsc_port/misc drivers/misc/samsung/scsc
+          rm -rf drivers/net/wireless/scsc && cp -r ../scsc_port/wlan drivers/net/wireless/scsc
+          grep -q "scsc/" drivers/net/wireless/Makefile || echo 'obj-y += scsc/' >> drivers/net/wireless/Makefile
           cp -r ../scsc_port/compat_74 drivers/misc/samsung/scsc_compat_74
           cp -r ../scsc_port/include/scsc include/scsc
           grep -q "samsung/scsc/" drivers/misc/Makefile || echo 'obj-y += samsung/scsc/' >> drivers/misc/Makefile
