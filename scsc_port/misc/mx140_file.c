@@ -405,7 +405,7 @@ done:
 int __mx140_request_file(struct scsc_mx *mx, char *path, const struct firmware **firmp)
 {
 	struct file *f;
-	mm_segment_t fs;
+	
 	struct kstat stat;
 	const int max_read_size = 4096;
 	int r, whats_left, to_read, size;
@@ -426,13 +426,13 @@ int __mx140_request_file(struct scsc_mx *mx, char *path, const struct firmware *
 	}
 
 	/* Current segment. */
-	fs = get_fs();
+	
 	/* Set to kernel segment. */
-	set_fs(KERNEL_DS);
+	
 
 	r = vfs_stat(base_dir, &stat);
 	if (r != 0) {
-		set_fs(fs);
+		
 		SCSC_TAG_ERR(MX_FILE, "vfs_stat() failed for %s\n", base_dir);
 		return -EAGAIN;
 	}
@@ -440,7 +440,7 @@ int __mx140_request_file(struct scsc_mx *mx, char *path, const struct firmware *
 	/* Open the file for reading. */
 	f = filp_open(path, O_RDONLY, 0);
 	if (IS_ERR(f)) {
-		set_fs(fs);
+		
 		SCSC_TAG_ERR(MX_FILE, "[vfs_stat workaround] filp_open() failed for %s with %ld\n", path, PTR_ERR(f));
 		return -ENOENT;
 	}
@@ -449,12 +449,12 @@ int __mx140_request_file(struct scsc_mx *mx, char *path, const struct firmware *
 	/* Check f/w bin */
 	r = vfs_stat(path, &stat);
 	if (r != 0) {
-		set_fs(fs);
+		
 		SCSC_TAG_ERR(MX_FILE, "vfs_stat() failed for %s\n", path);
 		return -ENOENT;
 	}
 	/* Revert to original segment. */
-	set_fs(fs);
+	
 
 	/* Round up for minimum sizes */
 	size = (stat.size + 256) & ~255;
@@ -483,8 +483,8 @@ int __mx140_request_file(struct scsc_mx *mx, char *path, const struct firmware *
 
 	whats_left = stat.size;
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
+	
+	
 
 	/* Special case if file length is reported as zero - try to read until it fails.
 	 * This allows us to read /proc
@@ -495,7 +495,7 @@ int __mx140_request_file(struct scsc_mx *mx, char *path, const struct firmware *
 		#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
 			r = kernel_read(f, p, max_read_size, &f->f_pos);
 		#else
-			r = vfs_read(f, p, max_read_size, &f->f_pos);
+			r = kernel_read(f, p, max_read_size, &f->f_pos);
 		#endif
 			if (r < 0) {
 				SCSC_TAG_INFO(MX_FILE, "No more data %s\n", path);
@@ -519,7 +519,7 @@ int __mx140_request_file(struct scsc_mx *mx, char *path, const struct firmware *
 	#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
 		r = kernel_read(f, p, max_read_size, &f->f_pos);
 	#else
-		r = vfs_read(f, p, max_read_size, &f->f_pos);
+		r = kernel_read(f, p, max_read_size, &f->f_pos);
 	#endif
 		if (r < 0) {
 			SCSC_TAG_ERR(MX_FILE, "error reading %s\n", path);
@@ -531,7 +531,7 @@ int __mx140_request_file(struct scsc_mx *mx, char *path, const struct firmware *
 			break;
 	}
 done:
-	set_fs(fs);
+	
 	filp_close(f, NULL);
 
 	if (r >= 0) {
@@ -648,7 +648,7 @@ EXPORT_SYMBOL(mx140_exe_path);
 int mx140_basedir_file(struct scsc_mx *mx)
 {
 	struct kstat stat;
-	mm_segment_t fs;
+	
 	int r = 0;
 
 	/* Already worked out base dir. This is
@@ -658,9 +658,9 @@ int mx140_basedir_file(struct scsc_mx *mx)
 		return 0;
 
 	/* Current segment. */
-	fs = get_fs();
+	
 	/* Set to kernel segment. */
-	set_fs(KERNEL_DS);
+	
 
 	/* If /system isn't present, assume platform isn't ready yet */
 	r = vfs_stat("/system", &stat);
@@ -695,7 +695,7 @@ int mx140_basedir_file(struct scsc_mx *mx)
 
 done:
 	/* Restore segment */
-	set_fs(fs);
+	
 	SCSC_TAG_INFO(MX_FILE, "WLBT fw base dir is %s\n", base_dir[0] ? base_dir : "not found");
 
 	return r;

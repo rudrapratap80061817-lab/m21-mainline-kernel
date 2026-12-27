@@ -1,0 +1,26 @@
+ccflags-y += -I$(srctree)/drivers/misc/samsung/scsc/compat_74 -I$(srctree)/include/scsc -I$(srctree)/drivers/misc/samsung/scsc
+ccflags-y += -include $(srctree)/drivers/misc/samsung/scsc/compat_74/scsc_compat_74.h
+ccflags-y += -DCONFIG_SCSC_WLAN=1 -DCONFIG_SCSC_WLAN_HIP4=1 -DCONFIG_SCSC_WLAN_MAX_INTERFACES=4 -Wno-error
+obj-y += scsc_wlan.o
+scsc_wlan-y += hip4.o
+scsc_wlan-y += hip4_smapper.o
+scsc_wlan-y += hip.o
+scsc_wlan-y += ba.o
+scsc_wlan-y += mbulk.o
+scsc_wlan-y += cfg80211_ops.o
+scsc_wlan-y += netif.o
+scsc_wlan-y += dev.o
+scsc_wlan-y += mgt.o
+scsc_wlan-y += mlme.o
+scsc_wlan-y += rx.o
+scsc_wlan-y += tx.o
+scsc_wlan-y += sap_mlme.o
+scsc_wlan-y += sap_ma.o
+scsc_wlan-y += sap_dbg.o
+scsc_wlan-y += sap_test.o
+scsc_wlan-y += mib.o
+scsc_wlan-y += mib_text_convert.o
+scsc_wlan-y += procfs.o
+scsc_wlan-y += scsc_wifi_fcq.o
+scsc_wlan-y += reg_info.o
+scsc_wlan-y += cac.o

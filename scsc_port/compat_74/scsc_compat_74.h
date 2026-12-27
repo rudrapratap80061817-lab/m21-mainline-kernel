@@ -1,43 +1,34 @@
 #ifndef _SCSC_COMPAT_74_H
 #define _SCSC_COMPAT_74_H
-#include <linux/string.h>
-#include <linux/io.h>
 #include <linux/version.h>
+#include <linux/string.h>
+#include <linux/time64.h>
+#include <linux/ktime.h>
 #include <linux/proc_fs.h>
 #include <linux/bitmap.h>
-#include <linux/math64.h>
-#ifndef strlcpy
-#define strlcpy strscpy
-#endif
-#ifndef strncpy
-#define strncpy(d, s, n) ({ char *_d = (d); size_t _n = (n); strscpy(_d, (s), _n); _d; })
-#endif
-#ifndef ioremap_nocache
-#define ioremap_nocache ioremap
-#endif
 #ifndef PDE_DATA
-#define PDE_DATA pde_data
+#define PDE_DATA(inode) pde_data(inode)
 #endif
-#ifndef CONFIG_SCSC_CORE_FW_LOCATION
-#define CONFIG_SCSC_CORE_FW_LOCATION "/lib/firmware"
-#endif
-#ifndef CONFIG_SCSC_CORE_TOOL_LOCATION
-#define CONFIG_SCSC_CORE_TOOL_LOCATION "/lib/firmware"
-#endif
-typedef int mm_segment_t;
-#define KERNEL_DS 0
-static inline mm_segment_t get_fs(void) { return 0; }
-static inline void set_fs(mm_segment_t fs) {}
-struct timeval { long tv_sec; long tv_usec; };
-static inline struct timeval ns_to_timeval(const s64 nsec) {
-    struct timeval tv; s32 rem;
-    tv.tv_sec = div_s64_rem(nsec, 1000000000L, &rem);
-    tv.tv_usec = rem / 1000;
+#ifndef _SCSC_TIMEVAL_DEFINED
+#define _SCSC_TIMEVAL_DEFINED
+struct scsc_timeval { long tv_sec; long tv_usec; };
+#define timeval scsc_timeval
+static inline struct scsc_timeval ns_to_timeval(const s64 nsec) {
+    struct timespec64 ts = ns_to_timespec64(nsec);
+    struct scsc_timeval tv = { .tv_sec = (long)ts.tv_sec, .tv_usec = (long)(ts.tv_nsec / 1000) };
     return tv;
 }
-static inline void bitmap_copy_le(void *dst, const unsigned long *src, unsigned int nbits) {
-    bitmap_copy((unsigned long *)dst, src, nbits);
+#endif
+static inline char *scsc_compat_strncpy(char *dest, const char *src, size_t count) {
+    size_t i = 0;
+    for (; i < count && src[i]; i++) dest[i] = src[i];
+    for (; i < count; i++) dest[i] = '\0';
+    return dest;
 }
-struct exynos_soc_info_compat { unsigned int product_id; unsigned int revision; };
-static const struct exynos_soc_info_compat exynos_soc_info = { 0xE9611000, 0 };
+#undef strncpy
+#define strncpy scsc_compat_strncpy
+static inline void scsc_bitmap_copy_le(void *dst, const unsigned long *src, unsigned int nbits) {
+    memcpy(dst, src, BITS_TO_LONGS(nbits) * sizeof(unsigned long));
+}
+#define bitmap_copy_le scsc_bitmap_copy_le
 #endif
