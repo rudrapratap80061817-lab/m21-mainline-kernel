@@ -1745,6 +1745,18 @@ struct scsc_mif_abs *platform_mif_create(struct platform_device *pdev)
 	platform->suspendresume_data = NULL;
 
 #ifdef CONFIG_OF_RESERVED_MEM
+		{
+		struct device_node *rmem_np = of_parse_phandle(pdev->dev.of_node, "memory-region", 0);
+		if (rmem_np) {
+			struct reserved_mem *rmem = of_reserved_mem_lookup(rmem_np);
+			of_node_put(rmem_np);
+			if (rmem) {
+				sharedmem_base = rmem->base;
+				sharedmem_size = rmem->size;
+				SCSC_TAG_INFO_DEV(PLAT_MIF, platform->dev, "wlbt_rmem OK: base=%#llx size=%#zx\n", (unsigned long long)rmem->base, (size_t)rmem->size);
+			}
+		}
+	}
 	platform->mem_start = sharedmem_base;
 	platform->mem_size = sharedmem_size;
 #else
