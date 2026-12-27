@@ -43,8 +43,8 @@
 	};
 
 	reserved-memory {
-	wlbt_rmem: wlbt_rmem@fd600000 {
-		reg = <0x0 0xfd600000 0x0 0x1000000>;
+	wlbt_rmem: wlbt_rmem@8fd600000 {
+		reg = <0x8 0xfd600000 0x0 0x1000000>;
 		no-map;
 	};
 
@@ -283,31 +283,33 @@
 };
 
 &usbdrd_dwc3 {
-	dr_mode = "otg";
+	dr_mode = "host";
+};
 
+&soc {
 	baaw_p_wlbt: syscon@12050000 {
 		compatible = "baaw_p_wlbt", "syscon";
-		reg = <0x0 0x12050000 0xff>;
+		reg = <0x12050000 0xff>;
 	};
 	dbus_baaw: syscon@14c20000 {
 		compatible = "dbus_baaw", "syscon";
-		reg = <0x0 0x14c20000 0x300>;
+		reg = <0x14c20000 0x300>;
 	};
 	pbus_baaw: syscon@14c30000 {
 		compatible = "pbus_baaw", "syscon";
-		reg = <0x0 0x14c30000 0x300>;
+		reg = <0x14c30000 0x300>;
 	};
 	wlbt_remap: syscon@14c50000 {
 		compatible = "wlbt_remap", "syscon";
-		reg = <0x0 0x14c50000 0x300>;
+		reg = <0x14c50000 0x300>;
 	};
 	boot_cfg: syscon@14c60000 {
 		compatible = "boot_cfg", "syscon";
-		reg = <0x0 0x14c60000 0x1200>;
+		reg = <0x14c60000 0x1200>;
 	};
 	scsc_wifibt@119c0000 {
 		compatible = "samsung,scsc_wifibt";
-		reg = <0x0 0x119c0000 0x180>;
+		reg = <0x119c0000 0x180>;
 		interrupts = <GIC_SPI 0x2a IRQ_TYPE_LEVEL_HIGH>,
 			     <GIC_SPI 0x1c IRQ_TYPE_LEVEL_HIGH>,
 			     <GIC_SPI 0x48 IRQ_TYPE_LEVEL_HIGH>,
@@ -323,4 +325,3 @@
 		status = "okay";
 	};
 };
-
