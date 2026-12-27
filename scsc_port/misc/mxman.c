@@ -1513,7 +1513,8 @@ static int mxman_start(struct mxman *mxman)
 		return r;
 	}
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-	mif->recovery_disabled_reg(mif, mxman_recovery_disabled);
+	if (mif->recovery_disabled_reg)
+		mif->recovery_disabled_reg(mif, mxman_recovery_disabled);
 #endif
 	mbox_init(mxman, fwhdr->firmware_entry_point);
 	init_completion(&mxman->mm_msg_start_ind_completion);
@@ -1577,7 +1578,8 @@ static int mxman_start(struct mxman *mxman)
 	/* release Maxwell from reset */
 
 #if IS_ENABLED(CONFIG_SCSC_MEMLOG)
-	mif->set_memlog_paddr(mif, obj->paddr);
+	if (mif->set_memlog_paddr)
+		mif->set_memlog_paddr(mif, obj->paddr);
 #endif
 	r = mif->reset(mif, 0);
 	if (r) {
@@ -2662,7 +2664,8 @@ static void mxman_stop(struct mxman *mxman)
 	scsc_log_in_dram_mmap_destroy();
 #endif
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-	mif->recovery_disabled_unreg(mif);
+	if (mif->recovery_disabled_unreg)
+		mif->recovery_disabled_unreg(mif);
 #endif
 	/* Release the MIF memory resources */
 	mif->unmap(mif, mxman->start_dram);
