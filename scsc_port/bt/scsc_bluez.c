@@ -335,6 +335,35 @@ static void slsi_bt_unregister(void)
 	hdev = NULL;
 }
 
+static void slsi_bt_deferred_register(struct work_struct *work);
+static DECLARE_DELAYED_WORK(slsi_bt_reg_work, slsi_bt_deferred_register);
+static int slsi_bt_reg_retries;
+
+static void slsi_bt_deferred_register(struct work_struct *work)
+{
+	const struct firmware *fw = NULL;
+	int ret;
+
+	if (hdev || !dev_ref)
+		return;
+
+	ret = firmware_request_nowarn(&fw, "mx140/conf/bluetooth/bt.hcf", dev_ref);
+	if (ret)
+		ret = firmware_request_nowarn(&fw, "mx140_bt.hcf", dev_ref);
+
+	if (ret == 0 && fw) {
+		release_firmware(fw);
+		SCSC_TAG_INFO(BT_COMMON, "BT firmware ready, registering hci0\n");
+		slsi_bt_register();
+		return;
+	}
+
+	if (++slsi_bt_reg_retries < 30)
+		schedule_delayed_work(&slsi_bt_reg_work, msecs_to_jiffies(2000));
+	else
+		SCSC_TAG_ERR(BT_COMMON, "BT firmware not found after 60s\n");
+}
+
 void slsi_bt_notify_probe(struct device *dev,
 			  const struct file_operations *fs,
 			  atomic_t *error_count,
@@ -345,15 +374,17 @@ void slsi_bt_notify_probe(struct device *dev,
 	read_wait_ref   = read_wait;
 	dev_ref         = dev;
 
-	SCSC_TAG_INFO(BT_COMMON, "SLSI BT BlueZ probe\n");
+	SCSC_TAG_INFO(BT_COMMON, "SLSI BT BlueZ probe (deferred until firmware ready)\n");
 
-	slsi_bt_register();
+	slsi_bt_reg_retries = 0;
+	schedule_delayed_work(&slsi_bt_reg_work, msecs_to_jiffies(2000));
 }
 
 void slsi_bt_notify_remove(void)
 {
 	SCSC_TAG_INFO(BT_COMMON, "SLSI BT BlueZ remove\n");
 
+	cancel_delayed_work_sync(&slsi_bt_reg_work);
 	slsi_bt_unregister();
 
 	error_count_ref = NULL;
