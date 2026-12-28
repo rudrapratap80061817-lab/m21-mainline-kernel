@@ -138,22 +138,21 @@ jobs:
               s = s[:line_start] + host_fix + s[line_start:]
               open(f, 'w').write(s)
               print('Applied exact 4.14 phy_exynos_usb_v3p1_enable + config_host_mode')
-          # M21 r84: 4.14 exynos9610.dts pmu_mask=<0x3> (BIT0|BIT1) on PMU 0x704
+          # M21 r84: 4.14 exynos9610.dts pmu_mask=<0x3> on PMU 0x704
           s = open(f).read()
-          old_isol = '''\tval = isolate ? 0 : EXYNOS4_PHY_ENABLE;
-
-\tregmap_update_bits(inst->reg_pmu, inst->pmu_offset,
-\t\t\t   EXYNOS4_PHY_ENABLE, val);'''
-          new_isol = '''\tval = isolate ? 0 : 0x3;
-
-\tregmap_update_bits(inst->reg_pmu, inst->pmu_offset,
-\t\t\t   0x3, val);
-\t{
-\t\tunsigned int m21_pmu = 0;
-\t\tregmap_read(inst->reg_pmu, inst->pmu_offset, &m21_pmu);
-\t\tdev_info(phy_drd->dev, "m21 pmu_isol off=0x%x isol=%d val=0x%x\\n",
-\t\t\t inst->pmu_offset, isolate, m21_pmu);
-\t}'''
+          t = chr(9)
+          old_isol = t + 'val = isolate ? 0 : EXYNOS4_PHY_ENABLE;\n\n' + t + 'regmap_update_bits(inst->reg_pmu, inst->pmu_offset,\n' + t*3 + '   EXYNOS4_PHY_ENABLE, val);'
+          new_isol = (
+              t + 'val = isolate ? 0 : 0x3;\n\n'
+              + t + 'regmap_update_bits(inst->reg_pmu, inst->pmu_offset,\n'
+              + t*3 + '   0x3, val);\n'
+              + t + '{\n'
+              + t*2 + 'unsigned int m21_pmu = 0;\n'
+              + t*2 + 'regmap_read(inst->reg_pmu, inst->pmu_offset, &m21_pmu);\n'
+              + t*2 + 'dev_info(phy_drd->dev, "m21 pmu_isol off=0x%x isol=%d val=0x%x\\n",\n'
+              + t*3 + ' inst->pmu_offset, isolate, m21_pmu);\n'
+              + t + '}'
+          )
           assert old_isol in s, 'exynos5_usbdrd_phy_isol anchor missing'
           s = s.replace(old_isol, new_isol, 1)
           open(f, 'w').write(s)
