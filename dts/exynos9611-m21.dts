@@ -348,3 +348,17 @@
 
 	};
 };
+
+/ {
+	m21_et520_fp: m21-et520-fp {
+		compatible = "samsung,m21-et520-fp";
+		ldo-gpios  = <&gpg2 7 GPIO_ACTIVE_HIGH>;
+		rst-gpios  = <&gpg3 0 GPIO_ACTIVE_HIGH>;
+		drdy-gpios = <&gpa0 5 GPIO_ACTIVE_HIGH>;
+		clk-gpios  = <&gpp2 4 GPIO_ACTIVE_HIGH>;
+		mosi-gpios = <&gpp2 5 GPIO_ACTIVE_HIGH>;
+		miso-gpios = <&gpp2 6 GPIO_ACTIVE_HIGH>;
+		cs-gpios   = <&gpp2 7 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};

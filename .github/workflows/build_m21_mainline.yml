@@ -49,6 +49,7 @@ jobs:
           cp ../drivers/m21_decon_kick.c drivers/video/m21_decon_kick.c
           grep -q m21_decon_kick.o drivers/video/Makefile || echo 'obj-y += m21_decon_kick.o' >> drivers/video/Makefile
           cp ../drivers/m21_sm5713_fg.c drivers/power/supply/m21_sm5713_fg.c
+          cp ../drivers/m21_et520_fp.c drivers/misc/m21_et520_fp.c
           cp ../drivers/m21_mss100.c drivers/input/touchscreen/m21_mss100.c
           rm -rf drivers/misc/samsung/scsc drivers/misc/samsung/scsc_compat_74 include/scsc
           mkdir -p drivers/misc/samsung
@@ -62,6 +63,7 @@ jobs:
           grep -q "samsung/scsc/" drivers/misc/Makefile || echo 'obj-y += samsung/scsc/' >> drivers/misc/Makefile
           grep -q m21_mss100.o drivers/input/touchscreen/Makefile || echo 'obj-y += m21_mss100.o' >> drivers/input/touchscreen/Makefile
           grep -q m21_sm5713_fg.o drivers/power/supply/Makefile || echo 'obj-y += m21_sm5713_fg.o' >> drivers/power/supply/Makefile
+          grep -q m21_et520_fp.o drivers/misc/Makefile || echo 'obj-y += m21_et520_fp.o' >> drivers/misc/Makefile
           for p in ../pmos/packages/linux-samsung-exynos9610/001[4-5]*.patch; do
             if patch -p1 --dry-run --forward --fuzz=3 < "$p" >/dev/null 2>&1; then
               echo "=== Applying $(basename "$p") ==="
