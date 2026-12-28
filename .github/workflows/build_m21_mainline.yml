@@ -86,39 +86,58 @@ jobs:
           s = open(f).read()
           anchor = 'usbdrd-phy readback:'
           assert anchor in s, '0018 usbdrd-phy readback anchor missing'
-          idx = s.rfind('\n', 0, s.index(anchor))
-          # Find the start of the dev_info line containing anchor
           line_start = s.rfind('dev_info(', 0, s.index(anchor))
           assert line_start != -1, 'dev_info before anchor not found'
-          host_fix = '''/* M21 r82: Exynos 9611 USB2 HS PHY20 reset pulse + Host Mode UTMI/HSP */
+          host_fix = '''/* M21 r83: exact 4.14 phy_exynos_usb_v3p1_enable() + config_host_mode() */
           \t{
-          \t\tu32 m21_r;
-          \t\t/* 1. Assert PHY20 + PHY30 SW reset */
-          \t\tm21_r = readl(phy_drd->reg_phy + 0x20);
-          \t\tm21_r |= (BIT(13) | BIT(12) | BIT(3) | BIT(2));
-          \t\twritel(m21_r, phy_drd->reg_phy + 0x20);
-          \t\tudelay(20);
-          \t\t/* 2. Host Mode UTMI: DP/DM 15k pulldowns ON, sleep/suspend/BVALID/VBUSVALID OFF */
-          \t\tm21_r = readl(phy_drd->reg_phy + 0x50);
-          \t\tm21_r |= (BIT(3) | BIT(2));
-          \t\tm21_r &= ~(BIT(5) | BIT(4) | BIT(1) | BIT(0));
-          \t\twritel(m21_r, phy_drd->reg_phy + 0x50);
-          \t\t/* 3. HS PHY active: clear VBUSVLDEXT/SEL (13:12) & suspend/commononn (9:8) */
-          \t\tm21_r = readl(phy_drd->reg_phy + 0x54);
-          \t\tm21_r &= ~(BIT(13) | BIT(12) | BIT(9) | BIT(8));
-          \t\twritel(m21_r, phy_drd->reg_phy + 0x54);
+          \t\tu32 r;
+          \t\t/* 1. LINKCTRL: force Q-channel + bus filter bypass (link_vbus_filter_en false) */
+          \t\tr = readl(phy_drd->reg_phy + 0x04);
+          \t\tr |= BIT(8) | (0xf << 4);
+          \t\twritel(r, phy_drd->reg_phy + 0x04);
+          \t\t/* 2. CLKRST: LINK_SW_RST 10us pulse */
+          \t\tr = readl(phy_drd->reg_phy + 0x20);
+          \t\tr |= BIT(0);
+          \t\twritel(r, phy_drd->reg_phy + 0x20);
+          \t\tudelay(10);
+          \t\tr &= ~BIT(0);
+          \t\twritel(r, phy_drd->reg_phy + 0x20);
+          \t\t/* 3. phy_sw_rst_high (VER_03_0_0: PHY_SW_RST|PHY_RST_SEL|PORT_RST) */
+          \t\tr = readl(phy_drd->reg_phy + 0x20);
+          \t\tr |= (BIT(3) | BIT(2) | BIT(1));
+          \t\twritel(r, phy_drd->reg_phy + 0x20);
+          \t\t/* 4. Clear UTMI sleep/suspend/pulldowns */
+          \t\tr = readl(phy_drd->reg_phy + 0x50);
+          \t\tr &= ~(BIT(1) | BIT(0) | BIT(3) | BIT(2));
+          \t\twritel(r, phy_drd->reg_phy + 0x50);
+          \t\t/* 5. Wake HS PHY clock (clear COMMONONN BIT(8)) + HSP_TEST=0 (SIDDQ off) */
+          \t\tr = readl(phy_drd->reg_phy + 0x54);
+          \t\tr &= ~BIT(8);
+          \t\twritel(r, phy_drd->reg_phy + 0x54);
           \t\twritel(0, phy_drd->reg_phy + 0x5c);
-          \t\t/* 4. Release PHY20 + PHY30 + PORT/LINK SW reset and wait 80us for PLL lock */
-          \t\tm21_r = readl(phy_drd->reg_phy + 0x20);
-          \t\tm21_r &= ~(BIT(13) | BIT(3) | BIT(1) | BIT(0));
-          \t\twritel(m21_r, phy_drd->reg_phy + 0x20);
-          \t\tudelay(80);
+          \t\tudelay(100);
+          \t\t/* 6. Wait 10us before POR low, then phy_sw_rst_low */
+          \t\tudelay(10);
+          \t\tr = readl(phy_drd->reg_phy + 0x20);
+          \t\tr |= BIT(2);
+          \t\tr &= ~(BIT(3) | BIT(1));
+          \t\twritel(r, phy_drd->reg_phy + 0x20);
+          \t\t/* 7. 75us guaranteed PHYCLOCK lock */
+          \t\tudelay(75);
+          \t\t/* 8. exact phy_exynos_usb_v3p1_config_host_mode() */
+          \t\tr = readl(phy_drd->reg_phy + 0x50);
+          \t\tr |= (BIT(3) | BIT(2));
+          \t\tr &= ~(BIT(5) | BIT(4));
+          \t\twritel(r, phy_drd->reg_phy + 0x50);
+          \t\tr = readl(phy_drd->reg_phy + 0x54);
+          \t\tr &= ~(BIT(13) | BIT(12));
+          \t\twritel(r, phy_drd->reg_phy + 0x54);
           \t}
           \t'''
-          if 'M21 r82:' not in s:
+          if 'M21 r83:' not in s:
               s = s[:line_start] + host_fix + s[line_start:]
               open(f, 'w').write(s)
-              print('Patched phy-exynos5-usbdrd.c for Exynos 9611 Host Mode UTMI/HSP')
+              print('Applied exact 4.14 phy_exynos_usb_v3p1_enable + config_host_mode')
           USBHOST_EOF
 
           python3 - << 'ACPM_EOF'
