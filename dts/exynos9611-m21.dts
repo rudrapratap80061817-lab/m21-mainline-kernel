@@ -284,6 +284,10 @@
 
 &usbdrd_dwc3 {
 	dr_mode = "host";
+	maximum-speed = "high-speed";
+	snps,dis_u2_susphy_quirk;
+	snps,dis_u3_susphy_quirk;
+	snps,dis-del-phy-power-chg-quirk;
 };
 
 &soc {
