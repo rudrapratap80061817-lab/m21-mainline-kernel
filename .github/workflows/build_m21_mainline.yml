@@ -90,18 +90,32 @@ jobs:
           # Find the start of the dev_info line containing anchor
           line_start = s.rfind('dev_info(', 0, s.index(anchor))
           assert line_start != -1, 'dev_info before anchor not found'
-          host_fix = '''/* M21 r81: Exynos 9611 Host Mode (phy_exynos_usb_v3p1_config_host_mode) */
+          host_fix = '''/* M21 r82: Exynos 9611 USB2 HS PHY20 reset pulse + Host Mode UTMI/HSP */
           \t{
-          \t\tu32 m21_r = readl(phy_drd->reg_phy + 0x50);
+          \t\tu32 m21_r;
+          \t\t/* 1. Assert PHY20 + PHY30 SW reset */
+          \t\tm21_r = readl(phy_drd->reg_phy + 0x20);
+          \t\tm21_r |= (BIT(13) | BIT(12) | BIT(3) | BIT(2));
+          \t\twritel(m21_r, phy_drd->reg_phy + 0x20);
+          \t\tudelay(20);
+          \t\t/* 2. Host Mode UTMI: DP/DM 15k pulldowns ON, sleep/suspend/BVALID/VBUSVALID OFF */
+          \t\tm21_r = readl(phy_drd->reg_phy + 0x50);
           \t\tm21_r |= (BIT(3) | BIT(2));
-          \t\tm21_r &= ~(BIT(5) | BIT(4));
+          \t\tm21_r &= ~(BIT(5) | BIT(4) | BIT(1) | BIT(0));
           \t\twritel(m21_r, phy_drd->reg_phy + 0x50);
+          \t\t/* 3. HS PHY active: clear VBUSVLDEXT/SEL (13:12) & suspend/commononn (9:8) */
           \t\tm21_r = readl(phy_drd->reg_phy + 0x54);
-          \t\tm21_r &= ~(BIT(13) | BIT(12));
+          \t\tm21_r &= ~(BIT(13) | BIT(12) | BIT(9) | BIT(8));
           \t\twritel(m21_r, phy_drd->reg_phy + 0x54);
+          \t\twritel(0, phy_drd->reg_phy + 0x5c);
+          \t\t/* 4. Release PHY20 + PHY30 + PORT/LINK SW reset and wait 80us for PLL lock */
+          \t\tm21_r = readl(phy_drd->reg_phy + 0x20);
+          \t\tm21_r &= ~(BIT(13) | BIT(3) | BIT(1) | BIT(0));
+          \t\twritel(m21_r, phy_drd->reg_phy + 0x20);
+          \t\tudelay(80);
           \t}
           \t'''
-          if 'M21 r81:' not in s:
+          if 'M21 r82:' not in s:
               s = s[:line_start] + host_fix + s[line_start:]
               open(f, 'w').write(s)
               print('Patched phy-exynos5-usbdrd.c for Exynos 9611 Host Mode UTMI/HSP')
