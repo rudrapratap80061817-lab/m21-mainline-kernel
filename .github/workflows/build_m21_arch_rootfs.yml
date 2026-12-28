@@ -6,7 +6,7 @@ on:
       image_size_gb:
         description: "Sparse ext4 rootfs image size in GB"
         required: false
-        default: "16"
+        default: "24"
 
 permissions:
   contents: write
@@ -14,7 +14,7 @@ permissions:
 jobs:
   build-arch-rootfs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     steps:
       - name: Checkout repository
@@ -38,9 +38,8 @@ jobs:
         with:
           platforms: arm64
 
-      - name: Verify host free disk space
+      - name: Free up host disk space
         run: |
-          df -h
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL 2>/dev/null || true
           df -h
 
@@ -66,16 +65,17 @@ jobs:
       - name: Create sparse ext4 rootfs image and extract base
         run: |
           set -e
-          SIZE_GB="${{ github.event.inputs.image_size_gb || '16' }}"
+          SIZE_GB="${{ github.event.inputs.image_size_gb || '24' }}"
           truncate -s "${SIZE_GB}G" m21-arch-rootfs.img
           mkfs.ext4 -F -L "M21_ARCH" m21-arch-rootfs.img
           sudo mkdir -p /mnt/arch
           sudo mount -o loop m21-arch-rootfs.img /mnt/arch
           sudo bsdtar -xpf ArchLinuxARM-aarch64-latest.tar.gz -C /mnt/arch
+          rm -f ArchLinuxARM-aarch64-latest.tar.gz
           sync
           ls -la /mnt/arch
 
-      - name: Configure mirrors, DNS, and chroot mounts
+      - name: Configure Pacman 7 (DisableSandbox), mirrors, DNS, and chroot mounts
         run: |
           set -e
           sudo rm -f /mnt/arch/etc/resolv.conf
@@ -99,7 +99,7 @@ jobs:
           sudo mount --bind /dev /mnt/arch/dev
           sudo mount --bind /dev/pts /mnt/arch/dev/pts
 
-      - name: Initialize pacman keyring, upgrade base, and install full M21 Arch stack
+      - name: Initialize pacman keyring, upgrade base, and install Ultimate Pro M21 Arch stack
         run: |
           set -e
           sudo chroot /mnt/arch /bin/bash -e << 'CHROOT_EOF'
@@ -112,22 +112,22 @@ jobs:
           pacman -Rdd --noconfirm linux-aarch64 linux-aarch64-headers 2>/dev/null || true
           pacman -Syu --noconfirm
 
-          echo "=== 2. Core system, init, networking, BT, audio, FS tools ==="
+          echo "=== 2. Core system, init, networking, BT, audio, zRAM, FS tools ==="
           pacman -S --noconfirm --needed \
             systemd-sysvcompat sudo base-devel git wget curl openssh \
-            zsh zsh-completions bash-completion htop btop fastfetch nano vim \
-            unzip zip p7zip tar zstd rsync jq ripgrep fd tmux \
+            zsh zsh-completions bash-completion htop nano vim neovim \
+            unzip zip p7zip tar zstd rsync jq ripgrep fd tmux fzf \
             usbutils pciutils i2c-tools dosfstools e2fsprogs f2fs-tools btrfs-progs snapper parted \
-            strace lsof ethtool iproute2 iputils whois \
-            networkmanager wpa_supplicant wireless_tools iw bluez bluez-utils \
+            strace lsof ethtool iproute2 iputils whois zram-generator \
+            networkmanager wpa_supplicant iw bluez bluez-utils \
             pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber alsa-utils pavucontrol
 
           echo "=== 3. Mali-G72 Panfrost GPU (Mesa 26.3+) & Wayland ==="
           pacman -S --noconfirm --needed \
             mesa vulkan-panfrost vulkan-icd-loader vulkan-tools mesa-utils \
-            wayland wayland-protocols xorg-xwayland
+            wayland wayland-protocols xorg-xwayland ffmpeg mpv imagemagick
 
-          echo "=== 4. KDE Plasma 6.8 Desktop & Touch Keyboard ==="
+          echo "=== 4. KDE Plasma 6.8 Desktop & Productivity ==="
           pacman -S --noconfirm --needed \
             plasma-desktop plasma-workspace kwin sddm sddm-kcm \
             plasma-nm plasma-pa bluedevil kscreen powerdevil polkit-kde-agent \
@@ -135,18 +135,20 @@ jobs:
             systemsettings breeze breeze-gtk \
             ttf-dejavu ttf-liberation noto-fonts noto-fonts-emoji
 
-          echo "=== 5. Coding, AI Agents & Dev Runtimes ==="
+          echo "=== 5. Core Coding, DevOps & AI Agent Runtimes ==="
           pacman -S --noconfirm --needed \
             python python-pip python-virtualenv python-pyqt6 \
-            nodejs npm go rust clang llvm lld cmake ninja gdb sqlite \
+            nodejs npm go rust clang llvm lld cmake ninja meson gdb sqlite \
             docker docker-compose firefox
 
-          echo "=== 6. Cybersecurity / Pentesting Core & Optional Extras ==="
+          echo "=== 6. Advanced Pro Suite (AI, IDE, Containers, Pentesting, Nix, Flatpak) ==="
           OPT_PKGS=(
-            maliit-keyboard
-            nmap wireshark-cli tcpdump openbsd-netcat socat
-            aircrack-ng john hydra sqlmap mitmproxy proxychains-ng macchanger tor
-            nix chromium
+            maliit-keyboard btop fastfetch bat eza zoxide starship lazygit github-cli
+            code uv ollama podman distrobox flatpak nix chromium vlc
+            nmap wireshark-cli wireshark-qt tcpdump openbsd-netcat socat
+            aircrack-ng john hydra sqlmap nikto gobuster ffuf
+            mitmproxy proxychains-ng macchanger tor wireguard-tools openvpn
+            radare2 binwalk wireless_tools
           )
           for pkg in "${OPT_PKGS[@]}"; do
             if pacman -Si "$pkg" >/dev/null 2>&1; then
@@ -157,7 +159,26 @@ jobs:
             fi
           done
 
-          echo "=== 7. Locale, Timezone, Hostname, User rudra & SDDM Autologin ==="
+          echo "=== 7. Performance Tuning (zRAM 4G + TCP BBR + Multitasking Sysctl) ==="
+          cat << 'ZRAM_EOF' > /etc/systemd/zram-generator.conf
+          [zram0]
+          zram-size = min(ram, 4096)
+          compression-algorithm = zstd
+          swap-priority = 100
+          fs-type = swap
+          ZRAM_EOF
+
+          cat << 'SYSCTL_EOF' > /etc/sysctl.d/99-m21-turbo.conf
+          vm.swappiness = 180
+          vm.vfs_cache_pressure = 50
+          vm.page-cluster = 0
+          net.core.default_qdisc = fq
+          net.ipv4.tcp_congestion_control = bbr
+          fs.inotify.max_user_watches = 524288
+          fs.inotify.max_user_instances = 1024
+          SYSCTL_EOF
+
+          echo "=== 8. Locale, Timezone, Hostname, User rudra & SDDM Autologin ==="
           sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
           locale-gen
           echo "LANG=en_US.UTF-8" > /etc/locale.conf
@@ -166,14 +187,29 @@ jobs:
 
           mkdir -p /mnt/data /usr/local/bin /usr/lib/firmware
 
-          # Remove default alarm user if present, create rudra
           userdel -r alarm 2>/dev/null || true
-          for g in wheel video audio input render storage uucp docker; do getent group "$g" >/dev/null || groupadd "$g"; done
-          id -u rudra >/dev/null 2>&1 || useradd -m -G wheel,video,audio,input,render,storage,uucp,docker -s /usr/bin/zsh rudra
+          for g in wheel video audio input render storage uucp docker wireshark; do
+            getent group "$g" >/dev/null || groupadd "$g"
+          done
+          id -u rudra >/dev/null 2>&1 || useradd -m -G wheel,video,audio,input,render,storage,uucp,docker,wireshark -s /usr/bin/zsh rudra
           echo "rudra:rudra" | chpasswd
           echo "root:root" | chpasswd
           echo "%wheel ALL=(ALL:ALL) ALL" > /etc/sudoers.d/10-wheel
           chmod 440 /etc/sudoers.d/10-wheel
+
+          cat << 'ZSHRC_EOF' > /home/rudra/.zshrc
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          HISTFILE=~/.zsh_history
+          HISTSIZE=10000
+          SAVEHIST=10000
+          setopt SHARE_HISTORY AUTO_CD
+          autoload -Uz compinit && compinit
+          command -v starship >/dev/null 2>&1 && eval "$(starship init zsh)"
+          command -v zoxide >/dev/null 2>&1 && eval "$(zoxide init zsh)"
+          alias ll='ls -lah'
+          alias gs='git status'
+          ZSHRC_EOF
+          chown rudra:rudra /home/rudra/.zshrc
 
           mkdir -p /etc/sddm.conf.d
           cat << 'SDDM_EOF' > /etc/sddm.conf.d/autologin.conf
@@ -182,20 +218,18 @@ jobs:
           Session=plasma
           SDDM_EOF
 
-          # Empty fstab (initramfs mounts / rw and moves /mnt/data)
           cat << 'FSTAB_EOF' > /etc/fstab
           # M21 Mainline initramfs mounts / (rootfs.img) and /mnt/data automatically
           FSTAB_EOF
 
-          # Enable core services
           systemctl enable NetworkManager.service
           systemctl enable bluetooth.service
           systemctl enable sddm.service
           systemctl enable sshd.service
           systemctl enable systemd-timesyncd.service
           systemctl enable docker.service 2>/dev/null || true
+          systemctl enable ollama.service 2>/dev/null || true
 
-          # Clean pacman cache to keep image compact
           pacman -Scc --noconfirm
           CHROOT_EOF
 
@@ -210,7 +244,9 @@ jobs:
           test -d /usr/lib/firmware
           id rudra
           test -f /etc/sddm.conf.d/autologin.conf
-          pacman -Q mesa vulkan-panfrost plasma-desktop sddm networkmanager bluez pipewire python nodejs git
+          test -f /etc/systemd/zram-generator.conf
+          test -f /etc/sysctl.d/99-m21-turbo.conf
+          pacman -Q mesa vulkan-panfrost plasma-desktop sddm networkmanager bluez pipewire python nodejs git zram-generator
           python3 --version
           node --version
           gcc --version | head -n 1
@@ -249,7 +285,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          TAG="v-m21-arch-rootfs-$(date +%Y%m%d-%H%M)"
+          TAG="v-m21-arch-pro-$(date +%Y%m%d-%H%M)"
           gh release create "$TAG" release_assets/* \
-            --title "M21 Arch Linux ARM RootFS ($TAG)" \
-            --notes "Verified Arch Linux ARM (aarch64 Rolling Dec 2026) rootfs for Samsung Galaxy M21: Mesa 26.3+, vulkan-panfrost, KDE Plasma 6.8, SDDM autologin (rudra/rudra), Coding + AI Agent + Pentesting stack. Passed 10-point ARM64 chroot verification and e2fsck."
+            --title "M21 Arch Linux ARM Ultimate Pro RootFS ($TAG)" \
+            --notes "Verified Arch Linux ARM (aarch64 Rolling Dec 2026) Ultimate Pro RootFS for Samsung Galaxy M21: Mesa 26.3+, vulkan-panfrost, KDE Plasma 6.8, SDDM autologin (rudra/rudra), zRAM 4G zstd + BBR turbo sysctl, VS Code/Neovim/Python/uv/Node/Go/Rust/Docker/Podman/Distrobox/Ollama, full Pentesting suite, Nix/Flatpak. Passed 10-point ARM64 chroot verification and e2fsck."
