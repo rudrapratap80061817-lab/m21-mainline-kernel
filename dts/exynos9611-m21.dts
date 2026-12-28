@@ -380,17 +380,19 @@
 
 };
 
-&acpm_ipc {
-	compatible = "samsung,exynos9610-acpm-ipc";
-	mboxes = <&ap2apm_mailbox>;
-	shmem = <&apm_sram>;
-	status = "okay";
+&soc {
+	m21_acpm_ipc: m21-acpm-ipc {
+		compatible = "samsung,exynos9610-acpm-ipc";
+		mboxes = <&ap2apm_mailbox>;
+		shmem = <&apm_sram>;
+		status = "okay";
+	};
 };
 
 / {
 	m21_s2mpu09_usb: m21-s2mpu09-usb {
 		compatible = "samsung,m21-s2mpu09-usb";
-		samsung,acpm-ipc = <&acpm_ipc>;
+		samsung,acpm-ipc = <&m21_acpm_ipc>;
 		status = "okay";
 	};
 };

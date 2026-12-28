@@ -87,7 +87,7 @@ jobs:
           if 'samsung,exynos9610-acpm-ipc' not in s:
               s = s.replace(
                   'static const struct acpm_match_data acpm_gs101 = {',
-                  'static const struct acpm_match_data acpm_exynos9610 = {\n\t.initdata_base = 0x6f00,\n\t.acpm_clk_dev_name = NULL,\n};\n\nstatic const struct acpm_match_data acpm_gs101 = {',
+                  'static const struct acpm_match_data acpm_exynos9610 = {\n\t.initdata_base = 0x6f00,\n\t.acpm_clk_dev_name = "exynos9610-acpm-clk",\n};\n\nstatic const struct acpm_match_data acpm_gs101 = {',
                   1,
               )
               s = s.replace(
