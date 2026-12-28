@@ -378,11 +378,13 @@
 		#mbox-cells = <0>;
 	};
 
-	acpm_ipc: acpm-ipc {
-		compatible = "samsung,exynos9610-acpm-ipc";
-		mboxes = <&ap2apm_mailbox>;
-		shmem = <&apm_sram>;
-	};
+};
+
+&acpm_ipc {
+	compatible = "samsung,exynos9610-acpm-ipc";
+	mboxes = <&ap2apm_mailbox>;
+	shmem = <&apm_sram>;
+	status = "okay";
 };
 
 / {
