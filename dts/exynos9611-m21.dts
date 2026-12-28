@@ -370,7 +370,7 @@
 	};
 
 	ap2apm_mailbox: mailbox@11900000 {
-		compatible = "google,gs101-mbox";
+		compatible = "samsung,exynos850-mbox";
 		reg = <0x11900000 0x1000>;
 		clocks = <&oscclk>;
 		clock-names = "pclk";
