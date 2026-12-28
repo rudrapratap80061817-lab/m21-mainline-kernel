@@ -20,6 +20,8 @@
 
 #define SM5713_MUIC_I2C_ADDR       0x25
 #define SM5713_MUIC_REG_DEVID      0x00
+#define SM5713_MUIC_REG_CNTL       0x05
+#define SM5713_MUIC_CNTL_NSW_OPEN  (1 << 5)
 #define SM5713_MUIC_REG_MANUAL_SW  0x06
 #define SM5713_MUIC_REG_CFG1       0x68
 #define SM5713_MUIC_MANUAL_SW_BIT  (1 << 2)
@@ -125,6 +127,14 @@ static void m21_sm5713_muic_set_otg_path(struct m21_sm5713_fg *fg, bool enable)
 		i2c_smbus_write_byte_data(fg->muic_client, SM5713_MUIC_REG_MANUAL_SW,
 					  SM5713_MUIC_MANSW_USB);
 		new_cfg1 = (u8)cfg1 | SM5713_MUIC_MANUAL_SW_BIT;
+		{
+			s32 cntl = i2c_smbus_read_byte_data(fg->muic_client, SM5713_MUIC_REG_CNTL);
+			if (cntl >= 0) {
+				u8 new_cntl = (u8)cntl | SM5713_MUIC_CNTL_NSW_OPEN;
+				i2c_smbus_write_byte_data(fg->muic_client, SM5713_MUIC_REG_CNTL, new_cntl);
+				dev_info(&fg->client->dev, "m21_sm5713 muic CNTL: 0x%02x->0x%02x\n", cntl & 0xff, new_cntl);
+			}
+		}
 	} else {
 		new_cfg1 = (u8)cfg1 & ~SM5713_MUIC_MANUAL_SW_BIT;
 	}

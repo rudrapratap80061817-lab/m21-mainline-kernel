@@ -81,6 +81,32 @@ jobs:
           grep -q "exynos9611-m21.dtb" arch/arm64/boot/dts/exynos/Makefile || \
             sed -i '/exynos9610-gta4xl.dtb/a\\texynos9611-m21.dtb\t\t\\' arch/arm64/boot/dts/exynos/Makefile
           cp ../pmos/packages/linux-samsung-exynos9610/exynos9610.config arch/arm64/configs/m21_mainline.config
+          python3 - << 'USBHOST_EOF'
+          f = 'drivers/phy/samsung/phy-exynos5-usbdrd.c'
+          s = open(f).read()
+          anchor = 'usbdrd-phy readback:'
+          assert anchor in s, '0018 usbdrd-phy readback anchor missing'
+          idx = s.rfind('\n', 0, s.index(anchor))
+          # Find the start of the dev_info line containing anchor
+          line_start = s.rfind('dev_info(', 0, s.index(anchor))
+          assert line_start != -1, 'dev_info before anchor not found'
+          host_fix = '''/* M21 r81: Exynos 9611 Host Mode (phy_exynos_usb_v3p1_config_host_mode) */
+          \t{
+          \t\tu32 m21_r = readl(phy_drd->reg_phy + 0x50);
+          \t\tm21_r |= (BIT(3) | BIT(2));
+          \t\tm21_r &= ~(BIT(5) | BIT(4));
+          \t\twritel(m21_r, phy_drd->reg_phy + 0x50);
+          \t\tm21_r = readl(phy_drd->reg_phy + 0x54);
+          \t\tm21_r &= ~(BIT(13) | BIT(12));
+          \t\twritel(m21_r, phy_drd->reg_phy + 0x54);
+          \t}
+          \t'''
+          if 'M21 r81:' not in s:
+              s = s[:line_start] + host_fix + s[line_start:]
+              open(f, 'w').write(s)
+              print('Patched phy-exynos5-usbdrd.c for Exynos 9611 Host Mode UTMI/HSP')
+          USBHOST_EOF
+
           python3 - << 'ACPM_EOF'
           f = 'drivers/firmware/samsung/exynos-acpm.c'
           s = open(f).read()
