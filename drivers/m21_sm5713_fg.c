@@ -18,9 +18,17 @@
 #define SM5713_CHG_OPMODE_CHG_ON   0x05
 #define SM5713_CHG_OPMODE_USB_OTG  0x07
 
+#define SM5713_MUIC_I2C_ADDR       0x25
+#define SM5713_MUIC_REG_DEVID      0x00
+#define SM5713_MUIC_REG_MANUAL_SW  0x06
+#define SM5713_MUIC_REG_CFG1       0x68
+#define SM5713_MUIC_MANUAL_SW_BIT  (1 << 2)
+#define SM5713_MUIC_MANSW_USB      0x09
+
 struct m21_sm5713_fg {
 	struct i2c_client *client;
 	struct i2c_client *chg_client;
+	struct i2c_client *muic_client;
 	struct power_supply *bat_psy;
 	struct power_supply *usb_psy;
 	struct delayed_work poll_work;
@@ -99,6 +107,32 @@ static int m21_sm5713_get_chg_status(struct m21_sm5713_fg *fg)
 	return POWER_SUPPLY_STATUS_NOT_CHARGING;
 }
 
+static void m21_sm5713_muic_set_otg_path(struct m21_sm5713_fg *fg, bool enable)
+{
+	s32 cfg1;
+	u8 new_cfg1;
+
+	if (!fg->muic_client)
+		return;
+
+	cfg1 = i2c_smbus_read_byte_data(fg->muic_client, SM5713_MUIC_REG_CFG1);
+	if (cfg1 < 0) {
+		dev_warn(&fg->client->dev, "m21_sm5713 muic read CFG1 failed: %d\n", cfg1);
+		return;
+	}
+
+	if (enable) {
+		i2c_smbus_write_byte_data(fg->muic_client, SM5713_MUIC_REG_MANUAL_SW,
+					  SM5713_MUIC_MANSW_USB);
+		new_cfg1 = (u8)cfg1 | SM5713_MUIC_MANUAL_SW_BIT;
+	} else {
+		new_cfg1 = (u8)cfg1 & ~SM5713_MUIC_MANUAL_SW_BIT;
+	}
+	i2c_smbus_write_byte_data(fg->muic_client, SM5713_MUIC_REG_CFG1, new_cfg1);
+	dev_info(&fg->client->dev, "m21_sm5713 muic otg=%d CFG1: 0x%02x->0x%02x MANSW=0x%02x\n",
+		 enable, cfg1 & 0xff, new_cfg1, enable ? SM5713_MUIC_MANSW_USB : 0);
+}
+
 static int m21_sm5713_set_otg(struct m21_sm5713_fg *fg, bool enable)
 {
 	s32 st1, cntl2;
@@ -129,6 +163,7 @@ static int m21_sm5713_set_otg(struct m21_sm5713_fg *fg, bool enable)
 	if (i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_CNTL2, val) < 0)
 		return -EIO;
 
+	m21_sm5713_muic_set_otg_path(fg, enable);
 	fg->otg_enabled = enable;
 	dev_info(&fg->client->dev, "m21_sm5713 otg_vbus=%d (CNTL2=0x%02x)\n", enable, val);
 	power_supply_changed(fg->bat_psy);
@@ -273,6 +308,15 @@ static int m21_sm5713_probe(struct i2c_client *client)
 		fg->chg_client = NULL;
 	}
 
+	fg->muic_client = i2c_new_dummy_device(client->adapter, SM5713_MUIC_I2C_ADDR);
+	if (IS_ERR(fg->muic_client)) {
+		dev_warn(&client->dev, "failed to attach 0x25 muic dummy\n");
+		fg->muic_client = NULL;
+	} else {
+		s32 mid = i2c_smbus_read_byte_data(fg->muic_client, SM5713_MUIC_REG_DEVID);
+		dev_info(&client->dev, "m21_sm5713 muic 0x25 attached (devid=0x%02x)\n", mid & 0xff);
+	}
+
 	cfg.drv_data = fg;
 	cfg.fwnode = dev_fwnode(&client->dev);
 
@@ -316,6 +360,8 @@ static void m21_sm5713_remove(struct i2c_client *client)
 
 	cancel_delayed_work_sync(&fg->poll_work);
 	device_remove_file(&client->dev, &dev_attr_otg_vbus);
+	if (fg->muic_client)
+		i2c_unregister_device(fg->muic_client);
 	if (fg->chg_client)
 		i2c_unregister_device(fg->chg_client);
 }
