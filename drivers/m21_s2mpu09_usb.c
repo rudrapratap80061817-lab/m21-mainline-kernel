@@ -20,13 +20,13 @@
 #define S2MPU09_LDO_ON_MASK	0xC0
 #define S2MPU09_LDO_ON_VAL	0xC0
 
-static void m21_enable_ldo(struct device *dev, const struct acpm_handle *acpm,
+static void m21_enable_ldo(struct device *dev, struct acpm_handle *acpm,
 			   const char *name, u8 reg)
 {
 	u8 before = 0, after = 0;
 	int ret;
 
-	ret = acpm->ops.pmic_ops.read_reg(acpm, M21_ACPM_PMIC_CHAN,
+	ret = acpm->ops->pmic.read_reg(acpm, M21_ACPM_PMIC_CHAN,
 					  M21_S2MPU09_TYPE_PMIC, reg,
 					  M21_SPEEDY_CHAN, &before);
 	if (ret) {
@@ -35,7 +35,7 @@ static void m21_enable_ldo(struct device *dev, const struct acpm_handle *acpm,
 		return;
 	}
 
-	ret = acpm->ops.pmic_ops.update_reg(acpm, M21_ACPM_PMIC_CHAN,
+	ret = acpm->ops->pmic.update_reg(acpm, M21_ACPM_PMIC_CHAN,
 					    M21_S2MPU09_TYPE_PMIC, reg,
 					    M21_SPEEDY_CHAN,
 					    S2MPU09_LDO_ON_VAL,
@@ -46,7 +46,7 @@ static void m21_enable_ldo(struct device *dev, const struct acpm_handle *acpm,
 		return;
 	}
 
-	acpm->ops.pmic_ops.read_reg(acpm, M21_ACPM_PMIC_CHAN,
+	acpm->ops->pmic.read_reg(acpm, M21_ACPM_PMIC_CHAN,
 				    M21_S2MPU09_TYPE_PMIC, reg,
 				    M21_SPEEDY_CHAN, &after);
 
@@ -57,7 +57,7 @@ static void m21_enable_ldo(struct device *dev, const struct acpm_handle *acpm,
 static int m21_s2mpu09_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
-	const struct acpm_handle *acpm;
+	struct acpm_handle *acpm;
 	u8 chipid = 0;
 	int ret;
 
@@ -70,7 +70,7 @@ static int m21_s2mpu09_probe(struct platform_device *pdev)
 		return PTR_ERR(acpm);
 	}
 
-	ret = acpm->ops.pmic_ops.read_reg(acpm, M21_ACPM_PMIC_CHAN,
+	ret = acpm->ops->pmic.read_reg(acpm, M21_ACPM_PMIC_CHAN,
 					  M21_S2MPU09_TYPE_PMIC,
 					  S2MPU09_REG_CHIPID,
 					  M21_SPEEDY_CHAN, &chipid);
