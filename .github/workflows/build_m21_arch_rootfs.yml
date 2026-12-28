@@ -92,6 +92,7 @@ jobs:
           sudo sed -i 's/^#Color/Color/' /mnt/arch/etc/pacman.conf
           sudo sed -i 's/^#IgnorePkg.*/IgnorePkg = linux-aarch64 linux-aarch64-headers/' /mnt/arch/etc/pacman.conf
           grep -q "^IgnorePkg" /mnt/arch/etc/pacman.conf || sudo sed -i '/^\[options\]/a IgnorePkg = linux-aarch64 linux-aarch64-headers' /mnt/arch/etc/pacman.conf
+          grep -q "^DisableSandbox" /mnt/arch/etc/pacman.conf || sudo sed -i '/^\[options\]/a DisableSandbox' /mnt/arch/etc/pacman.conf
 
           sudo mount --bind /proc /mnt/arch/proc
           sudo mount --bind /sys /mnt/arch/sys
@@ -167,6 +168,7 @@ jobs:
 
           # Remove default alarm user if present, create rudra
           userdel -r alarm 2>/dev/null || true
+          for g in wheel video audio input render storage uucp docker; do getent group "$g" >/dev/null || groupadd "$g"; done
           id -u rudra >/dev/null 2>&1 || useradd -m -G wheel,video,audio,input,render,storage,uucp,docker -s /usr/bin/zsh rudra
           echo "rudra:rudra" | chpasswd
           echo "root:root" | chpasswd
