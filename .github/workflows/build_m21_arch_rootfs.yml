@@ -31,7 +31,8 @@ jobs:
             zstd \
             curl \
             wget \
-            dosfstools
+            dosfstools \
+            psmisc
 
       - name: Register QEMU aarch64 binfmt
         uses: docker/setup-qemu-action@v3
@@ -149,6 +150,9 @@ jobs:
             aircrack-ng john hydra sqlmap nikto gobuster ffuf
             mitmproxy proxychains-ng macchanger tor wireguard-tools openvpn
             radare2 binwalk wireless_tools
+            papirus-icon-theme kvantum kitty
+            ttf-jetbrains-mono-nerd ttf-fira-code inter-font
+            hyprland waybar wofi swww hyprpaper swaync cava
           )
           for pkg in "${OPT_PKGS[@]}"; do
             if pacman -Si "$pkg" >/dev/null 2>&1; then
@@ -211,6 +215,62 @@ jobs:
           ZSHRC_EOF
           chown rudra:rudra /home/rudra/.zshrc
 
+          echo "=== 8b. Next-Gen Cyber-Glass Animations & Dark Theme ==="
+          mkdir -p /home/rudra/.config/kitty
+          cat << 'KWIN_EOF' > /home/rudra/.config/kwinrc
+          [Compositing]
+          AnimationSpeed=3
+          LatencyPolicy=Low
+
+          [Plugins]
+          blurEnabled=true
+          magiclampEnabled=true
+          glideEnabled=true
+          slideEnabled=true
+          scaleEnabled=true
+          overviewEnabled=true
+          fadingpopupsEnabled=true
+          windowapertureEnabled=true
+          kwin4_effect_translucencyEnabled=true
+
+          [Effect-blur]
+          BlurStrength=10
+          NoiseStrength=2
+
+          [Effect-magiclamp]
+          AnimationDuration=220
+          KWIN_EOF
+
+          cat << 'KDEGLOBALS_EOF' > /home/rudra/.config/kdeglobals
+          [General]
+          ColorScheme=BreezeDark
+          Font=Inter,10,-1,5,400,0,0,0,0,0
+          fixed=JetBrainsMono Nerd Font,10,-1,5,400,0,0,0,0,0
+
+          [Icons]
+          Theme=Papirus-Dark
+
+          [KDE]
+          AnimationDurationFactor=0.75
+          LookAndFeelPackage=org.kde.breezedark.desktop
+          KDEGLOBALS_EOF
+
+          cat << 'PLASMA_EOF' > /home/rudra/.config/plasmarc
+          [Theme]
+          name=breeze-dark
+          PLASMA_EOF
+
+          cat << 'KITTY_EOF' > /home/rudra/.config/kitty/kitty.conf
+          font_family JetBrainsMono Nerd Font
+          font_size 11.0
+          background_opacity 0.85
+          window_padding_width 8
+          cursor_trail 3
+          confirm_os_window_close 0
+          KITTY_EOF
+
+          chown -R rudra:rudra /home/rudra/.config
+
           mkdir -p /etc/sddm.conf.d
           cat << 'SDDM_EOF' > /etc/sddm.conf.d/autologin.conf
           [Autologin]
@@ -259,8 +319,11 @@ jobs:
       - name: Unmount, fsck, compress, and prepare release assets
         run: |
           set -e
-          sudo umount -l /mnt/arch/dev/pts /mnt/arch/dev /mnt/arch/sys /mnt/arch/proc
-          sudo umount /mnt/arch
+          sudo pkill -9 gpg-agent 2>/dev/null || true
+          sudo fuser -km /mnt/arch 2>/dev/null || true
+          sleep 2
+          sudo umount -l /mnt/arch/dev/pts /mnt/arch/dev /mnt/arch/sys /mnt/arch/proc 2>/dev/null || true
+          sudo umount -R /mnt/arch || sudo umount -l /mnt/arch
           sync
           e2fsck -fy m21-arch-rootfs.img || true
           e2fsck -fn m21-arch-rootfs.img
