@@ -362,3 +362,33 @@
 		status = "okay";
 	};
 };
+
+&soc {
+	apm_sram: sram@2039000 {
+		compatible = "mmio-sram";
+		reg = <0x02039000 0x15000>;
+	};
+
+	ap2apm_mailbox: mailbox@11900000 {
+		compatible = "google,gs101-mbox";
+		reg = <0x11900000 0x1000>;
+		clocks = <&oscclk>;
+		clock-names = "pclk";
+		interrupts = <GIC_SPI 38 IRQ_TYPE_LEVEL_HIGH>;
+		#mbox-cells = <0>;
+	};
+
+	acpm_ipc: acpm-ipc {
+		compatible = "samsung,exynos9610-acpm-ipc";
+		mboxes = <&ap2apm_mailbox>;
+		shmem = <&apm_sram>;
+	};
+};
+
+/ {
+	m21_s2mpu09_usb: m21-s2mpu09-usb {
+		compatible = "samsung,m21-s2mpu09-usb";
+		samsung,acpm-ipc = <&acpm_ipc>;
+		status = "okay";
+	};
+};

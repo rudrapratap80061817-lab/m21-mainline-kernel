@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Samsung Galaxy M21 (SM-M215F) EgisTec ET520 Fingerprint SPI Probe
- * Uses GPIO-SPI (gpp2-4/5/6/7) + LDO (gpg2-7) + RST (gpg3-0) + DRDY (gpa0-5)
+ * Samsung Galaxy M21 (SM-M215F) EgisTec ET520 Fingerprint SPI Probe (v2)
+ * Waits 2s for S2MPU09 LDO38 (VDD_BTP_3P3), then probes Mode 0 & Mode 3.
  */
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/of.h>
 #include <linux/gpio/consumer.h>
 #include <linux/delay.h>
+#include <linux/workqueue.h>
 
 #define ET520_OP_REG_R 0x20
 
 struct m21_et520 {
+	struct device *dev;
 	struct gpio_desc *ldo;
 	struct gpio_desc *rst;
 	struct gpio_desc *drdy;
@@ -19,51 +21,91 @@ struct m21_et520 {
 	struct gpio_desc *mosi;
 	struct gpio_desc *miso;
 	struct gpio_desc *cs;
+	struct delayed_work probe_work;
 };
 
-static u8 et520_spi_xfer_byte(struct m21_et520 *fp, u8 tx)
+static u8 et520_xfer_byte(struct m21_et520 *fp, u8 tx, bool mode3)
 {
 	u8 rx = 0;
 	int i;
 
 	for (i = 7; i >= 0; i--) {
-		gpiod_set_value_cansleep(fp->mosi, (tx >> i) & 1);
-		udelay(5);
-		gpiod_set_value_cansleep(fp->clk, 1);
-		udelay(5);
-		rx = (rx << 1) | (gpiod_get_value_cansleep(fp->miso) ? 1 : 0);
-		gpiod_set_value_cansleep(fp->clk, 0);
+		if (mode3) {
+			gpiod_set_value_cansleep(fp->clk, 0);
+			gpiod_set_value_cansleep(fp->mosi, (tx >> i) & 1);
+			udelay(5);
+			gpiod_set_value_cansleep(fp->clk, 1);
+			udelay(5);
+			rx = (rx << 1) | (gpiod_get_value_cansleep(fp->miso) ? 1 : 0);
+		} else {
+			gpiod_set_value_cansleep(fp->mosi, (tx >> i) & 1);
+			udelay(5);
+			gpiod_set_value_cansleep(fp->clk, 1);
+			udelay(5);
+			rx = (rx << 1) | (gpiod_get_value_cansleep(fp->miso) ? 1 : 0);
+			gpiod_set_value_cansleep(fp->clk, 0);
+		}
 	}
 	return rx;
 }
 
-static u8 et520_read_reg(struct m21_et520 *fp, u8 addr)
+static u8 et520_read_reg(struct m21_et520 *fp, u8 addr, bool mode3)
 {
-	u8 r0, r1, r2;
+	u8 r2;
 
+	gpiod_set_value_cansleep(fp->clk, mode3 ? 1 : 0);
+	udelay(5);
 	gpiod_set_value_cansleep(fp->cs, 0);
 	udelay(5);
-	r0 = et520_spi_xfer_byte(fp, ET520_OP_REG_R);
-	r1 = et520_spi_xfer_byte(fp, addr);
-	r2 = et520_spi_xfer_byte(fp, 0x00);
+	et520_xfer_byte(fp, ET520_OP_REG_R, mode3);
+	et520_xfer_byte(fp, addr, mode3);
+	r2 = et520_xfer_byte(fp, 0x00, mode3);
 	udelay(5);
 	gpiod_set_value_cansleep(fp->cs, 1);
 	udelay(10);
-	(void)r0;
-	(void)r1;
 	return r2;
+}
+
+static void m21_et520_probe_work(struct work_struct *work)
+{
+	struct m21_et520 *fp = container_of(work, struct m21_et520, probe_work.work);
+	struct device *dev = fp->dev;
+	u8 st0, fd0, fe0, ff0, st3, fd3, fe3, ff3;
+
+	gpiod_set_value_cansleep(fp->ldo, 1);
+	msleep(15);
+	gpiod_set_value_cansleep(fp->rst, 0);
+	msleep(10);
+	gpiod_set_value_cansleep(fp->rst, 1);
+	msleep(25);
+
+	st0 = et520_read_reg(fp, 0x00, false);
+	fd0 = et520_read_reg(fp, 0xFD, false);
+	fe0 = et520_read_reg(fp, 0xFE, false);
+	ff0 = et520_read_reg(fp, 0xFF, false);
+
+	st3 = et520_read_reg(fp, 0x00, true);
+	fd3 = et520_read_reg(fp, 0xFD, true);
+	fe3 = et520_read_reg(fp, 0xFE, true);
+	ff3 = et520_read_reg(fp, 0xFF, true);
+
+	dev_info(dev, "m21_et520: drdy=%d MODE0[00=%02x ID=%02x %02x %02x] MODE3[00=%02x ID=%02x %02x %02x]\n",
+		 gpiod_get_value_cansleep(fp->drdy),
+		 st0, fd0, fe0, ff0, st3, fd3, fe3, ff3);
+
+	if (st0 == 0xAA || st3 == 0xAA)
+		dev_info(dev, "m21_et520: ET520 READY (0xAA) OVER DIRECT GPIO-SPI!\n");
 }
 
 static int m21_et520_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct m21_et520 *fp;
-	u8 buf[16];
-	int i, nonzero = 0, not_ff = 0;
 
 	fp = devm_kzalloc(dev, sizeof(*fp), GFP_KERNEL);
 	if (!fp)
 		return -ENOMEM;
+	fp->dev = dev;
 
 	fp->ldo  = devm_gpiod_get(dev, "ldo", GPIOD_OUT_LOW);
 	fp->rst  = devm_gpiod_get(dev, "rst", GPIOD_OUT_LOW);
@@ -80,30 +122,8 @@ static int m21_et520_probe(struct platform_device *pdev)
 		return 0;
 	}
 
-	/* Power on ET520 LDO and release reset */
-	gpiod_set_value_cansleep(fp->ldo, 1);
-	msleep(10);
-	gpiod_set_value_cansleep(fp->rst, 0);
-	msleep(10);
-	gpiod_set_value_cansleep(fp->rst, 1);
-	msleep(20);
-
-	for (i = 0; i < 16; i++) {
-		buf[i] = et520_read_reg(fp, i);
-		if (buf[i] != 0x00)
-			nonzero++;
-		if (buf[i] != 0xff)
-			not_ff++;
-	}
-
-	dev_info(dev, "m21_et520: drdy=%d regs[00..0f]=%*ph\n",
-		 gpiod_get_value_cansleep(fp->drdy), 16, buf);
-
-	if (nonzero && not_ff)
-		dev_info(dev, "m21_et520: SENSOR RESPONDED OVER DIRECT GPIO-SPI\n");
-	else
-		dev_info(dev, "m21_et520: bus stuck (all 0x00 or 0xff) - check power/TZ\n");
-
+	INIT_DELAYED_WORK(&fp->probe_work, m21_et520_probe_work);
+	schedule_delayed_work(&fp->probe_work, msecs_to_jiffies(2000));
 	return 0;
 }
 
@@ -121,5 +141,5 @@ static struct platform_driver m21_et520_driver = {
 	},
 };
 module_platform_driver(m21_et520_driver);
-MODULE_DESCRIPTION("Samsung Galaxy M21 ET520 Fingerprint GPIO-SPI Probe");
+MODULE_DESCRIPTION("Samsung Galaxy M21 ET520 Fingerprint GPIO-SPI Probe v2");
 MODULE_LICENSE("GPL");
