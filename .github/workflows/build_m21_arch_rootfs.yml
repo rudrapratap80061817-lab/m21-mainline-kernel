@@ -1048,12 +1048,12 @@ jobs:
           def find_touch():
               for path in evdev.list_devices():
                   try:
-            d = evdev.InputDevice(path)
-            codes = {c[0] for c in d.capabilities().get(e.EV_ABS, [])}
-            if e.ABS_MT_POSITION_X in codes and e.ABS_MT_POSITION_Y in codes:
-                return d
+                      d = evdev.InputDevice(path)
+                      codes = {c[0] for c in d.capabilities().get(e.EV_ABS, [])}
+                      if e.ABS_MT_POSITION_X in codes and e.ABS_MT_POSITION_Y in codes:
+                          return d
                   except Exception:
-            pass
+                      pass
               return None
 
           dev = find_touch()
@@ -1077,33 +1077,43 @@ jobs:
 
           for ev in dev.read_loop():
               if ev.type == e.EV_ABS:
-                  if ev.code == e.ABS_MT_POSITION_X: rx = ev.value
-                  elif ev.code == e.ABS_MT_POSITION_Y: ry = ev.value
+                  if ev.code == e.ABS_MT_POSITION_X:
+                      rx = ev.value
+                  elif ev.code == e.ABS_MT_POSITION_Y:
+                      ry = ev.value
                   elif ev.code == e.ABS_MT_TRACKING_ID:
-            if ev.value >= 0: touching, fired, sx0, sy0 = True, False, None, None
-            else: touching, sx0, sy0 = False, None, None
+                      if ev.value >= 0:
+                          touching, fired, sx0, sy0 = True, False, None, None
+                      else:
+                          touching, sx0, sy0 = False, None, None
               elif ev.type == e.EV_KEY and ev.code == e.BTN_TOUCH:
-                  if ev.value == 1: touching, fired, sx0, sy0 = True, False, None, None
-                  else: touching, sx0, sy0 = False, None, None
+                  if ev.value == 1:
+                      touching, fired, sx0, sy0 = True, False, None, None
+                  else:
+                      touching, sx0, sy0 = False, None, None
               elif ev.type == e.EV_SYN and touching:
                   sx, sy = norm(rx, ry)
                   if sx0 is None:
-            sx0, sy0 = sx, sy
-            continue
+                      sx0, sy0 = sx, sy
+                      continue
                   if fired:
-            continue
+                      continue
                   now = time.monotonic()
                   dx, dy = sx - sx0, sy - sy0
                   if sy0 >= 0.78 and abs(dy) >= 0.07 and abs(dx) < 0.08 and (now - last_bar) > 0.35:
-            fired, last_bar = True, now
-            bar_visible = not bar_visible
-            mode = "0" if bar_visible else "2"
-            subprocess.Popen(["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/autohide-behavior", "-s", mode],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                      fired, last_bar = True, now
+                      bar_visible = not bar_visible
+                      mode = "0" if bar_visible else "2"
+                      subprocess.Popen(
+                          ["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/autohide-behavior", "-s", mode],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                      )
                   elif sx0 <= 0.25 and dx >= 0.10 and abs(dy) < 0.08 and (now - last_menu) > 0.50:
-            fired, last_menu = True, now
-            subprocess.Popen(["taskset", "-c", "4-7", "xfce4-appfinder", "--collapsed"],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                      fired, last_menu = True, now
+                      subprocess.Popen(
+                          ["taskset", "-c", "4-7", "xfce4-appfinder", "--collapsed"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                      )
           GEST
           chmod 755 /usr/local/bin/m21-touch-gesture.py
           chown -R rudra:rudra /home/rudra/.config
