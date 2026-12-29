@@ -247,7 +247,8 @@ static int m21_s2mpu09_probe(struct platform_device *pdev)
 	/* 3. Direct CMU PLL lookup & turbo (zero ACPM ch0) */
 	np = of_find_compatible_node(NULL, NULL, "samsung,exynos9610-cmu-cpucl0");
 	if (np) {
-		struct clk *c = of_clk_get(np, 0);
+		struct of_phandle_args clkspec = { .np = np, .args_count = 1, .args = { 1 } };
+		struct clk *c = of_clk_get_from_provider(&clkspec);
 
 		of_node_put(np);
 		if (!IS_ERR(c))
@@ -269,12 +270,19 @@ static int m21_s2mpu09_probe(struct platform_device *pdev)
 	/* 4. Direct MMIO 0x10070000 TMU read-only telemetry + guard (zero ACPM ch7) */
 	p->tmu_base = devm_ioremap(dev, EXYNOS9611_TMU_PHYS, EXYNOS9611_TMU_SIZE);
 	if (p->tmu_base) {
+		u32 ctrl = readl(p->tmu_base + 0x20U);
+		if (!(ctrl & 0x1U)) {
+			writel(ctrl | 0x1U, p->tmu_base + 0x20U);
+			usleep_range(2000, 4000);
+		}
 		for (i = 0; i < 3; i++) {
 			u32 tr = readl(p->tmu_base + TMU_REG_TRIMINFO(i)) & 0x1ffU;
 
 			p->trim_err[i] = (tr >= 20 && tr <= 150) ? tr : 55;
 		}
-		dev_info(dev, "m21_tmu: MMIO ready trim=(%u,%u,%u) C=(B=%d L=%d G=%d)\n",
+		dev_info(dev, "m21_tmu: ctrl=0x%x t10=0x%x t42=0x%x trim=(%u,%u,%u) C=(B=%d L=%d G=%d)\n",
+			 readl(p->tmu_base + 0x20U), readl(p->tmu_base + TMU_REG_TEMP1_0),
+			 readl(p->tmu_base + TMU_REG_TEMP4_2),
 			 p->trim_err[2], p->trim_err[1], p->trim_err[0],
 			 m21_tmu_read_zone(p, 2), m21_tmu_read_zone(p, 1),
 			 m21_tmu_read_zone(p, 0));

@@ -259,11 +259,10 @@ jobs:
           ]:
               m = re.search(r'(static const struct samsung_pll_rate_table ' + tbl + r'\[\][^=]*=\s*\{)', clk_s)
               if m:
-                  for e in entries:
-                      hz = e.split(',')[1].strip()
-                      if hz not in clk_s[m.end():m.end()+600]:
-                          clk_s = clk_s[:m.end()] + '\n' + e + clk_s[m.end():]
-                          print(f'Injected {hz} into {tbl}')
+                  to_add = [e for e in entries if e.split(',')[1].strip() not in clk_s[m.end():m.end()+600]]
+                  if to_add:
+                      clk_s = clk_s[:m.end()] + '\n' + '\n'.join(to_add) + clk_s[m.end():]
+                      print(f'Injected DESC into {tbl}: {[x.split(",")[1].strip() for x in to_add]}')
           open(f, 'w').write(clk_s)
           s = open(f).read()
           i = s.index('CLK_DOUT_CMU_FSYS_MMC_EMBD,')
