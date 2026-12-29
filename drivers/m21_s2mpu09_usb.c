@@ -7,6 +7,7 @@
  * - Direct MMIO 0x10070000 TMU live temperature + safe throttle guard (zero ch7 timeout)
  */
 #include <linux/clk.h>
+#include <linux/clk-provider.h>
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/firmware/samsung/exynos-acpm-protocol.h>
