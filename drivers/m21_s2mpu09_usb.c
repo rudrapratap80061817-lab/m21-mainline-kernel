@@ -2,7 +2,7 @@
 /*
  * Samsung Galaxy M21 (SM-M215F / Exynos 9611) ACPM PMIC (S2MPU09) + MAX TURBO DVFS
  * - S2MPU09 USB LDO12/13/14 + BTP LDO38 via ACPM channel 2
- * - Exynos 9611 ACPM DVFS (channel 5) FULL MAX PERFORMANCE:
+ * - Auto-detected Exynos 9611 ACPM DVFS FULL MAX PERFORMANCE:
  *   CPUCL0=1742MHz, CPUCL1=2314MHz, Mali-G72 G3D=1053MHz, LPDDR4X MIF=2093MHz
  */
 #include <linux/delay.h>
@@ -12,42 +12,47 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 
-#define S2MPU09_ACPM_CHAN	2
-#define S2MPU09_PMIC_TYPE	0x01
-#define S2MPU09_SPEEDY_CHAN	0
+#define S2MPU09_ACPM_CHAN       2
+#define S2MPU09_PMIC_TYPE       0x01
+#define S2MPU09_SPEEDY_CHAN     0
 
-#define S2MPU09_REG_ID		0x00
-#define S2MPU09_REG_L12CTRL	0x45
-#define S2MPU09_REG_L13CTRL	0x46
-#define S2MPU09_REG_L14CTRL	0x47
-#define S2MPU09_REG_L38CTRL	0x5F
-#define S2MPU09_LDO_EN_MASK	0xC0
+#define S2MPU09_REG_ID          0x00
+#define S2MPU09_REG_L12CTRL     0x45
+#define S2MPU09_REG_L13CTRL     0x46
+#define S2MPU09_REG_L14CTRL     0x47
+#define S2MPU09_REG_L38CTRL     0x5F
+#define S2MPU09_LDO_EN_MASK     0xC0
 
-#define EXYNOS9611_DVFS_CHAN	5
-#define DVFS_ID_MIF		0
-#define DVFS_ID_CPUCL0		2
-#define DVFS_ID_CPUCL1		3
-#define DVFS_ID_G3D		4
+#define DVFS_ID_MIF             0
+#define DVFS_ID_CPUCL0          2
+#define DVFS_ID_CPUCL1          3
+#define DVFS_ID_G3D             4
 
 struct m21_acpm_priv {
 	struct device *dev;
 	struct acpm_handle *acpm;
+	unsigned int dvfs_chan;
+	bool dvfs_ready;
 };
 
 static int m21_dvfs_set_khz(struct m21_acpm_priv *priv, unsigned int id,
 			    unsigned long khz, unsigned long min_k, unsigned long max_k)
 {
+	if (!priv->dvfs_ready)
+		return -ENODEV;
 	if (khz < min_k)
 		khz = min_k;
 	if (khz > max_k)
 		khz = max_k;
-	return priv->acpm->ops->dvfs.set_rate(priv->acpm, EXYNOS9611_DVFS_CHAN,
+	return priv->acpm->ops->dvfs.set_rate(priv->acpm, priv->dvfs_chan,
 					      id, khz * 1000UL);
 }
 
 static unsigned long m21_dvfs_get_khz(struct m21_acpm_priv *priv, unsigned int id)
 {
-	return priv->acpm->ops->dvfs.get_rate(priv->acpm, EXYNOS9611_DVFS_CHAN, id) / 1000UL;
+	if (!priv->dvfs_ready)
+		return 0;
+	return priv->acpm->ops->dvfs.get_rate(priv->acpm, priv->dvfs_chan, id) / 1000UL;
 }
 
 #define DEFINE_DVFS_ATTR(_name, _id, _min_k, _max_k) \
@@ -126,8 +131,9 @@ static int m21_s2mpu09_probe(struct platform_device *pdev)
 	struct device_node *acpm_np;
 	struct acpm_handle *acpm;
 	struct m21_acpm_priv *priv;
+	const unsigned int cand[] = { 0, 5, 1, 3, 4 };
 	u8 chipid = 0;
-	int ret, r0, r1, rg, rm;
+	int i, ret, r0, r1, rg, rm;
 
 	acpm_np = of_parse_phandle(dev->of_node, "samsung,acpm-ipc", 0);
 	if (!acpm_np)
@@ -156,25 +162,41 @@ static int m21_s2mpu09_probe(struct platform_device *pdev)
 		m21_enable_ldo(dev, acpm, "LDO38_BTP3P3",  S2MPU09_REG_L38CTRL);
 	}
 
-	/* Exynos 9611 FULL MAX TURBO DVFS */
-	dev_info(dev, "m21_dvfs BEFORE: CL0=%lu kHz CL1=%lu kHz G3D=%lu kHz MIF=%lu kHz\n",
-		 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL0),
-		 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL1),
-		 m21_dvfs_get_khz(priv, DVFS_ID_G3D),
-		 m21_dvfs_get_khz(priv, DVFS_ID_MIF));
+	/* Auto-detect live Exynos 9611 ACPM DVFS channel safely (skipping ch2 PMIC) */
+	for (i = 0; i < ARRAY_SIZE(cand); i++) {
+		unsigned long khz = acpm->ops->dvfs.get_rate(acpm, cand[i], DVFS_ID_CPUCL0) / 1000UL;
+		dev_info(dev, "m21_dvfs: probe ch=%u CL0=%lu kHz\n", cand[i], khz);
+		if (khz >= 100000 && khz <= 2500000) {
+			priv->dvfs_chan = cand[i];
+			priv->dvfs_ready = true;
+			dev_info(dev, "m21_dvfs: LOCKED LIVE DVFS CHAN=%u\n", priv->dvfs_chan);
+			break;
+		}
+	}
 
-	rm = m21_dvfs_set_khz(priv, DVFS_ID_MIF,    2093000, 421000, 2093000);
-	r0 = m21_dvfs_set_khz(priv, DVFS_ID_CPUCL0, 1742000, 403000, 1742000);
-	r1 = m21_dvfs_set_khz(priv, DVFS_ID_CPUCL1, 2314000, 936000, 2314000);
-	rg = m21_dvfs_set_khz(priv, DVFS_ID_G3D,    1053000, 260000, 1053000);
-	usleep_range(5000, 8000);
+	if (priv->dvfs_ready) {
+		dev_info(dev, "m21_dvfs BEFORE (ch=%u): CL0=%lu kHz CL1=%lu kHz G3D=%lu kHz MIF=%lu kHz\n",
+			 priv->dvfs_chan,
+			 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL0),
+			 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL1),
+			 m21_dvfs_get_khz(priv, DVFS_ID_G3D),
+			 m21_dvfs_get_khz(priv, DVFS_ID_MIF));
 
-	dev_info(dev, "m21_dvfs MAX_TURBO (ret=%d/%d/%d/%d): CL0=%lu kHz CL1=%lu kHz G3D=%lu kHz MIF=%lu kHz\n",
-		 r0, r1, rg, rm,
-		 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL0),
-		 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL1),
-		 m21_dvfs_get_khz(priv, DVFS_ID_G3D),
-		 m21_dvfs_get_khz(priv, DVFS_ID_MIF));
+		rm = m21_dvfs_set_khz(priv, DVFS_ID_MIF,    2093000, 421000, 2093000);
+		r0 = m21_dvfs_set_khz(priv, DVFS_ID_CPUCL0, 1742000, 403000, 1742000);
+		r1 = m21_dvfs_set_khz(priv, DVFS_ID_CPUCL1, 2314000, 936000, 2314000);
+		rg = m21_dvfs_set_khz(priv, DVFS_ID_G3D,    1053000, 260000, 1053000);
+		usleep_range(5000, 8000);
+
+		dev_info(dev, "m21_dvfs MAX_TURBO (ch=%u ret=%d/%d/%d/%d): CL0=%lu kHz CL1=%lu kHz G3D=%lu kHz MIF=%lu kHz\n",
+			 priv->dvfs_chan, r0, r1, rg, rm,
+			 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL0),
+			 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL1),
+			 m21_dvfs_get_khz(priv, DVFS_ID_G3D),
+			 m21_dvfs_get_khz(priv, DVFS_ID_MIF));
+	} else {
+		dev_warn(dev, "m21_dvfs: no responsive DVFS channel found\n");
+	}
 
 	ret = devm_device_add_group(dev, &m21_dvfs_group);
 	if (ret)
@@ -199,4 +221,4 @@ static struct platform_driver m21_s2mpu09_driver = {
 module_platform_driver(m21_s2mpu09_driver);
 
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Galaxy M21 ACPM S2MPU09 PMIC + MAX TURBO CPU/GPU/MIF DVFS");
+MODULE_DESCRIPTION("Galaxy M21 ACPM S2MPU09 PMIC + AUTO-DETECT MAX TURBO CPU/GPU/MIF DVFS");

@@ -160,6 +160,16 @@ jobs:
               )
               open(f, 'w').write(s)
               print('Patched exynos-acpm.c for Exynos 9610 (initdata_base=0x6f00)')
+          # M21 r90: allow polling on Exynos 9611 DVFS channels (fix -EOPNOTSUPP -95)
+          af = 'drivers/firmware/samsung/exynos-acpm.c'
+          asrc = open(af).read()
+          t = chr(9)
+          old_p = t + 'if (!achan->poll_completion) {\n' + t*2 + 'dev_err(achan->acpm->dev, "Interrupt mode not supported\\n");\n' + t*2 + 'return -EOPNOTSUPP;\n' + t + '}'
+          new_p = t + 'if (!achan->poll_completion)\n' + t*2 + 'achan->poll_completion = true;'
+          assert old_p in asrc, 'exynos-acpm.c poll_completion anchor missing'
+          asrc = asrc.replace(old_p, new_p, 1)
+          open(af, 'w').write(asrc)
+          print('M21_R90_ACPM_DVFS_POLL_OK')
           ACPM_EOF
           cat << 'CFG_EOF' >> arch/arm64/configs/m21_mainline.config
           CONFIG_SRAM=y
