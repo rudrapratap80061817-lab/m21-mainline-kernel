@@ -893,218 +893,218 @@ jobs:
           mkdir -p /usr/share/wayland-sessions /home/rudra/.config/labwc /home/rudra/.config/xfce4/xfconf/xfce-perchannel-xml /home/rudra/.config/gtk-3.0 /home/rudra/.config/gtk-4.0 /home/rudra/.config/chromium/Default
 
           cat << 'SESS' > /usr/share/wayland-sessions/xfce-wayland.desktop
-[Desktop Entry]
-Name=XFCE4 Wayland (labwc)
-Exec=/usr/local/bin/m21-xfce-wayland
-Type=Application
-SESS
+          [Desktop Entry]
+          Name=XFCE4 Wayland (labwc)
+          Exec=/usr/local/bin/m21-xfce-wayland
+          Type=Application
+          SESS
 
           cat << 'WL' > /usr/local/bin/m21-xfce-wayland
-#!/usr/bin/env bash
-export XDG_CURRENT_DESKTOP=XFCE
-export XDG_SESSION_TYPE=wayland
-export WLR_RENDERER=gles2
-export PAN_MESA_DEBUG=gofaster
-export MESA_SHADER_CACHE_MAX_SIZE=2G
-export GDK_BACKEND=wayland,x11
-export QT_QPA_PLATFORM="wayland;xcb"
-exec taskset -c 4-7 labwc -s /usr/local/bin/m21-labwc-session
-WL
+          #!/usr/bin/env bash
+          export XDG_CURRENT_DESKTOP=XFCE
+          export XDG_SESSION_TYPE=wayland
+          export WLR_RENDERER=gles2
+          export PAN_MESA_DEBUG=gofaster
+          export MESA_SHADER_CACHE_MAX_SIZE=2G
+          export GDK_BACKEND=wayland,x11
+          export QT_QPA_PLATFORM="wayland;xcb"
+          exec taskset -c 4-7 labwc -s /usr/local/bin/m21-labwc-session
+          WL
           chmod 755 /usr/local/bin/m21-xfce-wayland
 
           cat << 'LBS' > /usr/local/bin/m21-labwc-session
-#!/usr/bin/env bash
-sleep 0.3
-OUT=$(wlr-randr 2>/dev/null | awk '/^[^ ]/{print $1; exit}')
-[ -n "$OUT" ] && wlr-randr --output "$OUT" --transform 90 --scale 2
-xfdesktop >/dev/null 2>&1 &
-xfce4-panel >/dev/null 2>&1 &
-nm-applet --indicator >/dev/null 2>&1 &
-blueman-applet >/dev/null 2>&1 &
-xfce4-power-manager >/dev/null 2>&1 &
-/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 >/dev/null 2>&1 &
-taskset -c 4-7 nice -n -8 /usr/local/bin/keyboard >/dev/null 2>&1 &
-taskset -c 4-7 python3 /usr/local/bin/m21-touch-gesture.py >/tmp/m21-gesture.log 2>&1 &
-wait
-LBS
+          #!/usr/bin/env bash
+          sleep 0.3
+          OUT=$(wlr-randr 2>/dev/null | awk '/^[^ ]/{print $1; exit}')
+          [ -n "$OUT" ] && wlr-randr --output "$OUT" --transform 90 --scale 2
+          xfdesktop >/dev/null 2>&1 &
+          xfce4-panel >/dev/null 2>&1 &
+          nm-applet --indicator >/dev/null 2>&1 &
+          blueman-applet >/dev/null 2>&1 &
+          xfce4-power-manager >/dev/null 2>&1 &
+          /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 >/dev/null 2>&1 &
+          taskset -c 4-7 nice -n -8 /usr/local/bin/keyboard >/dev/null 2>&1 &
+          taskset -c 4-7 python3 /usr/local/bin/m21-touch-gesture.py >/tmp/m21-gesture.log 2>&1 &
+          wait
+          LBS
           chmod 755 /usr/local/bin/m21-labwc-session
 
           cat << 'RCXML' > /home/rudra/.config/labwc/rc.xml
-<?xml version="1.0"?>
-<labwc_config>
-  <core><decoration>server</decoration></core>
-  <theme>
-    <name>Adwaita-dark</name>
-    <cornerRadius>10</cornerRadius>
-    <font place="ActiveWindow"><name>Inter</name><size>14</size><weight>bold</weight></font>
-    <font place="InactiveWindow"><name>Inter</name><size>13</size></font>
-    <titleLayout>title:iconify,maximize,close</titleLayout>
-  </theme>
-  <windowRules>
-    <windowRule identifier="*"><serverDecoration>yes</serverDecoration></windowRule>
-  </windowRules>
-</labwc_config>
-RCXML
+          <?xml version="1.0"?>
+          <labwc_config>
+            <core><decoration>server</decoration></core>
+            <theme>
+              <name>Adwaita-dark</name>
+              <cornerRadius>10</cornerRadius>
+              <font place="ActiveWindow"><name>Inter</name><size>14</size><weight>bold</weight></font>
+              <font place="InactiveWindow"><name>Inter</name><size>13</size></font>
+              <titleLayout>title:iconify,maximize,close</titleLayout>
+            </theme>
+            <windowRules>
+              <windowRule identifier="*"><serverDecoration>yes</serverDecoration></windowRule>
+            </windowRules>
+          </labwc_config>
+          RCXML
 
           cat << 'THM' > /home/rudra/.config/labwc/themerc-override
-padding.height: 12
-window.button.width: 44
-window.button.height: 36
-window.button.spacing: 8
-border.width: 2
-window.active.border.color: #38bdf8
-window.active.title.bg.color: #0f172a
-window.active.label.text.color: #f8fafc
-window.active.button.unpressed.image.color: #e2e8f0
-window.active.button.close.unpressed.image.color: #f87171
-window.inactive.title.bg.color: #1e293b
-window.inactive.label.text.color: #94a3b8
-THM
+          padding.height: 12
+          window.button.width: 44
+          window.button.height: 36
+          window.button.spacing: 8
+          border.width: 2
+          window.active.border.color: #38bdf8
+          window.active.title.bg.color: #0f172a
+          window.active.label.text.color: #f8fafc
+          window.active.button.unpressed.image.color: #e2e8f0
+          window.active.button.close.unpressed.image.color: #f87171
+          window.inactive.title.bg.color: #1e293b
+          window.inactive.label.text.color: #94a3b8
+          THM
 
           cat << 'PXML' > /home/rudra/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
-<?xml version="1.0" encoding="UTF-8"?>
-<channel name="xfce4-panel" version="1.0">
-  <property name="configver" type="int" value="2"/>
-  <property name="panels" type="array">
-    <value type="int" value="1"/>
-    <property name="dark-mode" type="bool" value="true"/>
-    <property name="panel-1" type="empty">
-      <property name="position" type="string" value="p=8;x=0;y=0"/>
-      <property name="length" type="double" value="96"/>
-      <property name="position-locked" type="bool" value="true"/>
-      <property name="icon-size" type="uint" value="28"/>
-      <property name="size" type="uint" value="48"/>
-      <property name="autohide-behavior" type="uint" value="2"/>
-      <property name="plugin-ids" type="array">
-        <value type="int" value="1"/>
-        <value type="int" value="2"/>
-        <value type="int" value="3"/>
-        <value type="int" value="4"/>
-        <value type="int" value="5"/>
-        <value type="int" value="6"/>
-      </property>
-    </property>
-  </property>
-  <property name="plugins" type="empty">
-    <property name="plugin-1" type="string" value="tasklist">
-      <property name="show-labels" type="bool" value="false"/>
-      <property name="flat-buttons" type="bool" value="true"/>
-      <property name="grouping" type="bool" value="true"/>
-      <property name="show-handle" type="bool" value="false"/>
-    </property>
-    <property name="plugin-2" type="string" value="separator">
-      <property name="expand" type="bool" value="true"/>
-      <property name="style" type="uint" value="0"/>
-    </property>
-    <property name="plugin-3" type="string" value="systray">
-      <property name="icon-size" type="int" value="24"/>
-      <property name="square-icons" type="bool" value="true"/>
-    </property>
-    <property name="plugin-4" type="string" value="pulseaudio">
-      <property name="enable-keyboard-shortcuts" type="bool" value="true"/>
-    </property>
-    <property name="plugin-5" type="string" value="power-manager-plugin"/>
-    <property name="plugin-6" type="string" value="clock">
-      <property name="digital-time-format" type="string" value="%I:%M %p"/>
-    </property>
-  </property>
-</channel>
-PXML
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-panel" version="1.0">
+            <property name="configver" type="int" value="2"/>
+            <property name="panels" type="array">
+              <value type="int" value="1"/>
+              <property name="dark-mode" type="bool" value="true"/>
+              <property name="panel-1" type="empty">
+                <property name="position" type="string" value="p=8;x=0;y=0"/>
+                <property name="length" type="double" value="96"/>
+                <property name="position-locked" type="bool" value="true"/>
+                <property name="icon-size" type="uint" value="28"/>
+                <property name="size" type="uint" value="48"/>
+                <property name="autohide-behavior" type="uint" value="2"/>
+                <property name="plugin-ids" type="array">
+                  <value type="int" value="1"/>
+                  <value type="int" value="2"/>
+                  <value type="int" value="3"/>
+                  <value type="int" value="4"/>
+                  <value type="int" value="5"/>
+                  <value type="int" value="6"/>
+                </property>
+              </property>
+            </property>
+            <property name="plugins" type="empty">
+              <property name="plugin-1" type="string" value="tasklist">
+                <property name="show-labels" type="bool" value="false"/>
+                <property name="flat-buttons" type="bool" value="true"/>
+                <property name="grouping" type="bool" value="true"/>
+                <property name="show-handle" type="bool" value="false"/>
+              </property>
+              <property name="plugin-2" type="string" value="separator">
+                <property name="expand" type="bool" value="true"/>
+                <property name="style" type="uint" value="0"/>
+              </property>
+              <property name="plugin-3" type="string" value="systray">
+                <property name="icon-size" type="int" value="24"/>
+                <property name="square-icons" type="bool" value="true"/>
+              </property>
+              <property name="plugin-4" type="string" value="pulseaudio">
+                <property name="enable-keyboard-shortcuts" type="bool" value="true"/>
+              </property>
+              <property name="plugin-5" type="string" value="power-manager-plugin"/>
+              <property name="plugin-6" type="string" value="clock">
+                <property name="digital-time-format" type="string" value="%I:%M %p"/>
+              </property>
+            </property>
+          </channel>
+          PXML
 
           cat << 'CSS' > /home/rudra/.config/gtk-3.0/gtk.css
-.xfce4-panel {
-  background-color: rgba(12, 18, 32, 0.90);
-  border: 1.5px solid rgba(56, 189, 248, 0.42);
-  border-radius: 16px;
-  color: #f8fafc;
-}
-headerbar { min-height: 46px; }
-headerbar button.titlebutton { min-width: 42px; min-height: 42px; padding: 6px; margin: 0 5px; }
-CSS
+          .xfce4-panel {
+            background-color: rgba(12, 18, 32, 0.90);
+            border: 1.5px solid rgba(56, 189, 248, 0.42);
+            border-radius: 16px;
+            color: #f8fafc;
+          }
+          headerbar { min-height: 46px; }
+          headerbar button.titlebutton { min-width: 42px; min-height: 42px; padding: 6px; margin: 0 5px; }
+          CSS
           cp /home/rudra/.config/gtk-3.0/gtk.css /home/rudra/.config/gtk-4.0/gtk.css
 
           cat << 'CFLAGS' > /home/rudra/.config/chromium-flags.conf
---ozone-platform=wayland
---ozone-platform-hint=wayland
---ignore-gpu-blocklist
---enable-gpu-rasterization
---enable-zero-copy
---enable-accelerated-2d-canvas
---use-gl=angle
---use-angle=gles
---enable-features=UseOzonePlatform,CanvasOopRasterization,VaapiVideoDecodeLinuxGL
---disable-gpu-vsync
---num-raster-threads=4
---renderer-process-limit=3
---process-per-site
-CFLAGS
+          --ozone-platform=wayland
+          --ozone-platform-hint=wayland
+          --ignore-gpu-blocklist
+          --enable-gpu-rasterization
+          --enable-zero-copy
+          --enable-accelerated-2d-canvas
+          --use-gl=angle
+          --use-angle=gles
+          --enable-features=UseOzonePlatform,CanvasOopRasterization,VaapiVideoDecodeLinuxGL
+          --disable-gpu-vsync
+          --num-raster-threads=4
+          --renderer-process-limit=3
+          --process-per-site
+          CFLAGS
           echo '{"browser":{"custom_chrome_frame":false}}' > /home/rudra/.config/chromium/Default/Preferences
 
           cat << 'GEST' > /usr/local/bin/m21-touch-gesture.py
-#!/usr/bin/env python3
-import time, subprocess, evdev
-from evdev import ecodes as e
+          #!/usr/bin/env python3
+          import time, subprocess, evdev
+          from evdev import ecodes as e
 
-def find_touch():
-    for path in evdev.list_devices():
-        try:
+          def find_touch():
+              for path in evdev.list_devices():
+                  try:
             d = evdev.InputDevice(path)
             codes = {c[0] for c in d.capabilities().get(e.EV_ABS, [])}
             if e.ABS_MT_POSITION_X in codes and e.ABS_MT_POSITION_Y in codes:
                 return d
-        except Exception:
+                  except Exception:
             pass
-    return None
+              return None
 
-dev = find_touch()
-if not dev:
-    raise SystemExit("NO TOUCHSCREEN")
+          dev = find_touch()
+          if not dev:
+              raise SystemExit("NO TOUCHSCREEN")
 
-ax = dev.absinfo(e.ABS_MT_POSITION_X)
-ay = dev.absinfo(e.ABS_MT_POSITION_Y)
+          ax = dev.absinfo(e.ABS_MT_POSITION_X)
+          ay = dev.absinfo(e.ABS_MT_POSITION_Y)
 
-def norm(rx, ry):
-    nx = (rx - ax.min) / max(1, ax.max - ax.min)
-    ny = (ry - ay.min) / max(1, ay.max - ay.min)
-    return ny, 1.0 - nx
+          def norm(rx, ry):
+              nx = (rx - ax.min) / max(1, ax.max - ax.min)
+              ny = (ry - ay.min) / max(1, ay.max - ay.min)
+              return ny, 1.0 - nx
 
-touching = False
-fired = False
-rx = ry = 0
-sx0 = sy0 = None
-bar_visible = False
-last_bar = last_menu = 0.0
+          touching = False
+          fired = False
+          rx = ry = 0
+          sx0 = sy0 = None
+          bar_visible = False
+          last_bar = last_menu = 0.0
 
-for ev in dev.read_loop():
-    if ev.type == e.EV_ABS:
-        if ev.code == e.ABS_MT_POSITION_X: rx = ev.value
-        elif ev.code == e.ABS_MT_POSITION_Y: ry = ev.value
-        elif ev.code == e.ABS_MT_TRACKING_ID:
+          for ev in dev.read_loop():
+              if ev.type == e.EV_ABS:
+                  if ev.code == e.ABS_MT_POSITION_X: rx = ev.value
+                  elif ev.code == e.ABS_MT_POSITION_Y: ry = ev.value
+                  elif ev.code == e.ABS_MT_TRACKING_ID:
             if ev.value >= 0: touching, fired, sx0, sy0 = True, False, None, None
             else: touching, sx0, sy0 = False, None, None
-    elif ev.type == e.EV_KEY and ev.code == e.BTN_TOUCH:
-        if ev.value == 1: touching, fired, sx0, sy0 = True, False, None, None
-        else: touching, sx0, sy0 = False, None, None
-    elif ev.type == e.EV_SYN and touching:
-        sx, sy = norm(rx, ry)
-        if sx0 is None:
+              elif ev.type == e.EV_KEY and ev.code == e.BTN_TOUCH:
+                  if ev.value == 1: touching, fired, sx0, sy0 = True, False, None, None
+                  else: touching, sx0, sy0 = False, None, None
+              elif ev.type == e.EV_SYN and touching:
+                  sx, sy = norm(rx, ry)
+                  if sx0 is None:
             sx0, sy0 = sx, sy
             continue
-        if fired:
+                  if fired:
             continue
-        now = time.monotonic()
-        dx, dy = sx - sx0, sy - sy0
-        if sy0 >= 0.78 and abs(dy) >= 0.07 and abs(dx) < 0.08 and (now - last_bar) > 0.35:
+                  now = time.monotonic()
+                  dx, dy = sx - sx0, sy - sy0
+                  if sy0 >= 0.78 and abs(dy) >= 0.07 and abs(dx) < 0.08 and (now - last_bar) > 0.35:
             fired, last_bar = True, now
             bar_visible = not bar_visible
             mode = "0" if bar_visible else "2"
             subprocess.Popen(["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/autohide-behavior", "-s", mode],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif sx0 <= 0.25 and dx >= 0.10 and abs(dy) < 0.08 and (now - last_menu) > 0.50:
+                  elif sx0 <= 0.25 and dx >= 0.10 and abs(dy) < 0.08 and (now - last_menu) > 0.50:
             fired, last_menu = True, now
             subprocess.Popen(["taskset", "-c", "4-7", "xfce4-appfinder", "--collapsed"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-GEST
+          GEST
           chmod 755 /usr/local/bin/m21-touch-gesture.py
           chown -R rudra:rudra /home/rudra/.config
 
