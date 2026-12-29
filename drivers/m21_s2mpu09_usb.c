@@ -140,7 +140,7 @@ static int m21_s2mpu09_usb_probe(struct platform_device *pdev)
 	u8 chip_id = 0;
 	int ret;
 
-	acpm_np = of_find_compatible_node(NULL, NULL, "google,gs101-acpm-ipc");
+	acpm_np = of_find_compatible_node(NULL, NULL, "samsung,exynos9610-acpm-ipc");
 	if (!acpm_np)
 		return -ENODEV;
 
@@ -197,29 +197,21 @@ static int m21_s2mpu09_usb_probe(struct platform_device *pdev)
 	return 0;
 }
 
+static const struct of_device_id m21_s2mpu09_usb_of_match[] = {
+	{ .compatible = "samsung,m21-s2mpu09-usb" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, m21_s2mpu09_usb_of_match);
+
 static struct platform_driver m21_s2mpu09_usb_driver = {
 	.probe = m21_s2mpu09_usb_probe,
 	.driver = {
 		.name = "m21-s2mpu09-usb",
+		.of_match_table = m21_s2mpu09_usb_of_match,
 		.dev_groups = m21_dvfs_groups,
 	},
 };
-
-static struct platform_device *m21_s2mpu09_usb_pdev;
-
-static int __init m21_s2mpu09_usb_init(void)
-{
-	int ret = platform_driver_register(&m21_s2mpu09_usb_driver);
-	if (ret)
-		return ret;
-	m21_s2mpu09_usb_pdev = platform_device_register_simple("m21-s2mpu09-usb", -1, NULL, 0);
-	if (IS_ERR(m21_s2mpu09_usb_pdev)) {
-		platform_driver_unregister(&m21_s2mpu09_usb_driver);
-		return PTR_ERR(m21_s2mpu09_usb_pdev);
-	}
-	return 0;
-}
-late_initcall(m21_s2mpu09_usb_init);
+builtin_platform_driver(m21_s2mpu09_usb_driver);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Galaxy M21 S2MPU09 PMIC + Exynos 9611 Exact ACPM DVFS Max Turbo");
