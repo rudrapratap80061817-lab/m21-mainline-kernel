@@ -36,11 +36,11 @@
 #define MAX_MIF_HZ              2093000000UL
 
 struct m21_pmic_dvfs_ctx {
-	const struct acpm_handle *acpm;
+	struct acpm_handle *acpm;
 	bool dvfs_ready;
 };
 
-static int m21_enable_ldo(struct device *dev, const struct acpm_handle *acpm,
+static int m21_enable_ldo(struct device *dev, struct acpm_handle *acpm,
 			  u8 reg, const char *name)
 {
 	u8 val = 0, nval;
@@ -132,7 +132,7 @@ static int m21_s2mpu09_usb_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct device_node *acpm_np;
-	const struct acpm_handle *acpm;
+	struct acpm_handle *acpm;
 	struct m21_pmic_dvfs_ctx *ctx;
 	unsigned long cl0_b, cl1_b, g3d_b, mif_b;
 	unsigned long cl0_a, cl1_a, g3d_a, mif_a;
