@@ -46,7 +46,7 @@ static int m21_enable_ldo(struct device *dev, const struct acpm_handle *acpm,
 	u8 val = 0, nval;
 	int ret;
 
-	ret = acpm->ops.pmic_ops.read_reg(acpm, S2MPU09_ACPM_CHAN,
+	ret = acpm->ops->pmic.read_reg(acpm, S2MPU09_ACPM_CHAN,
 					  S2MPU09_PMIC_TYPE, reg,
 					  S2MPU09_SPEEDY_CHAN, &val);
 	if (ret) {
@@ -62,7 +62,7 @@ static int m21_enable_ldo(struct device *dev, const struct acpm_handle *acpm,
 	}
 
 	nval = val | S2MPU09_LDO_EN_MASK;
-	ret = acpm->ops.pmic_ops.write_reg(acpm, S2MPU09_ACPM_CHAN,
+	ret = acpm->ops->pmic.write_reg(acpm, S2MPU09_ACPM_CHAN,
 					   S2MPU09_PMIC_TYPE, reg, nval,
 					   S2MPU09_SPEEDY_CHAN);
 	if (ret) {
@@ -84,7 +84,7 @@ static ssize_t m21_dvfs_show(struct device *dev, unsigned int id, char *buf)
 	if (!ctx || !ctx->acpm || !ctx->dvfs_ready)
 		return sysfs_emit(buf, "0\n");
 
-	hz = ctx->acpm->ops.dvfs_ops.get_rate(ctx->acpm, EXYNOS9611_DVFS_CHAN, id);
+	hz = ctx->acpm->ops->dvfs.get_rate(ctx->acpm, EXYNOS9611_DVFS_CHAN, id);
 	return sysfs_emit(buf, "%lu\n", hz / 1000UL);
 }
 
@@ -102,7 +102,7 @@ static ssize_t m21_dvfs_store(struct device *dev, unsigned int id,
 	if (ret || khz < 100000UL || khz > 2500000UL)
 		return -EINVAL;
 
-	ret = ctx->acpm->ops.dvfs_ops.set_rate(ctx->acpm, EXYNOS9611_DVFS_CHAN,
+	ret = ctx->acpm->ops->dvfs.set_rate(ctx->acpm, EXYNOS9611_DVFS_CHAN,
 					       id, khz * 1000UL);
 	return ret ? ret : count;
 }
@@ -155,7 +155,7 @@ static int m21_s2mpu09_usb_probe(struct platform_device *pdev)
 	ctx->acpm = acpm;
 	platform_set_drvdata(pdev, ctx);
 
-	ret = acpm->ops.pmic_ops.read_reg(acpm, S2MPU09_ACPM_CHAN,
+	ret = acpm->ops->pmic.read_reg(acpm, S2MPU09_ACPM_CHAN,
 					  S2MPU09_PMIC_TYPE, S2MPU09_REG_ID,
 					  S2MPU09_SPEEDY_CHAN, &chip_id);
 	dev_info(dev, "m21_s2mpu09: ACPM PMIC probe ret=%d CHIPID=0x%02x\n",
@@ -168,25 +168,25 @@ static int m21_s2mpu09_usb_probe(struct platform_device *pdev)
 	m21_enable_ldo(dev, acpm, S2MPU09_REG_LDO14CTRL, "LDO14_USB3P3");
 	m21_enable_ldo(dev, acpm, S2MPU09_REG_LDO38CTRL, "LDO38_BTP3P3");
 
-	cl0_b = acpm->ops.dvfs_ops.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL0);
-	cl1_b = acpm->ops.dvfs_ops.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL1);
-	g3d_b = acpm->ops.dvfs_ops.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_G3D);
-	mif_b = acpm->ops.dvfs_ops.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_MIF);
+	cl0_b = acpm->ops->dvfs.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL0);
+	cl1_b = acpm->ops->dvfs.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL1);
+	g3d_b = acpm->ops->dvfs.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_G3D);
+	mif_b = acpm->ops->dvfs.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_MIF);
 	dev_info(dev, "m21_dvfs BEFORE (ch0): CL0=%lu kHz CL1=%lu kHz G3D=%lu kHz MIF=%lu kHz\n",
 		 cl0_b / 1000UL, cl1_b / 1000UL, g3d_b / 1000UL, mif_b / 1000UL);
 
 	if (cl0_b >= 100000000UL && cl0_b <= 2500000000UL &&
 	    g3d_b >= 100000000UL && g3d_b <= 1500000000UL) {
 		ctx->dvfs_ready = true;
-		r5 = acpm->ops.dvfs_ops.set_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_MIF, MAX_MIF_HZ);
-		r0 = acpm->ops.dvfs_ops.set_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL0, MAX_CPUCL0_HZ);
-		r1 = acpm->ops.dvfs_ops.set_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL1, MAX_CPUCL1_HZ);
-		r2 = acpm->ops.dvfs_ops.set_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_G3D, MAX_G3D_HZ);
+		r5 = acpm->ops->dvfs.set_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_MIF, MAX_MIF_HZ);
+		r0 = acpm->ops->dvfs.set_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL0, MAX_CPUCL0_HZ);
+		r1 = acpm->ops->dvfs.set_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL1, MAX_CPUCL1_HZ);
+		r2 = acpm->ops->dvfs.set_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_G3D, MAX_G3D_HZ);
 
-		cl0_a = acpm->ops.dvfs_ops.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL0);
-		cl1_a = acpm->ops.dvfs_ops.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL1);
-		g3d_a = acpm->ops.dvfs_ops.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_G3D);
-		mif_a = acpm->ops.dvfs_ops.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_MIF);
+		cl0_a = acpm->ops->dvfs.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL0);
+		cl1_a = acpm->ops->dvfs.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_CPUCL1);
+		g3d_a = acpm->ops->dvfs.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_G3D);
+		mif_a = acpm->ops->dvfs.get_rate(acpm, EXYNOS9611_DVFS_CHAN, DVFS_ID_MIF);
 		dev_info(dev, "m21_dvfs MAX_TURBO (ret=%d/%d/%d/%d): CL0=%lu kHz CL1=%lu kHz G3D=%lu kHz MIF=%lu kHz\n",
 			 r0, r1, r2, r5,
 			 cl0_a / 1000UL, cl1_a / 1000UL, g3d_a / 1000UL, mif_a / 1000UL);
