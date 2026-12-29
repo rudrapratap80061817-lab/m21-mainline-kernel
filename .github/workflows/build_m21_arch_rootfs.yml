@@ -201,6 +201,161 @@ jobs:
           EOF
 
           # =====================================================================
+          # GLASSY BOOT ANIMATION: "Arch Linux / By Rudra" (KDE Plasma 6 QML Splash)
+          # =====================================================================
+          SPLASH_DIR="/usr/share/plasma/look-and-feel/org.m21.archrudra.splash"
+          mkdir -p "$SPLASH_DIR/contents/splash"
+
+          cat << 'EOF' > "$SPLASH_DIR/metadata.json"
+          {
+              "KPlugin": {
+                  "Id": "org.m21.archrudra.splash",
+                  "Name": "Arch Linux By Rudra",
+                  "Description": "Glassy Animated Arch Linux By Rudra Splash Screen",
+                  "License": "MIT",
+                  "Version": "2.0"
+              },
+              "X-Plasma-APIVersion": "2"
+          }
+          EOF
+
+          cat << 'EOF' > "$SPLASH_DIR/contents/splash/Splash.qml"
+          import QtQuick
+
+          Rectangle {
+              id: root
+              width: 1560
+              height: 720
+              gradient: Gradient {
+                  GradientStop { position: 0.0; color: "#030712" }
+                  GradientStop { position: 0.5; color: "#0a1628" }
+                  GradientStop { position: 1.0; color: "#020617" }
+              }
+
+              property int stage
+              onStageChanged: {
+                  if (stage == 1) introAnim.start()
+                  else if (stage >= 6) fadeOutAnim.start()
+              }
+
+              Rectangle {
+                  id: glowOrb1
+                  width: 340; height: 340; radius: 170
+                  x: parent.width * 0.25 - 170
+                  y: parent.height * 0.5 - 170
+                  color: "#1e40af"
+                  opacity: 0.28
+                  SequentialAnimation on scale {
+                      loops: Animation.Infinite
+                      NumberAnimation { to: 1.18; duration: 1800; easing.type: Easing.InOutSine }
+                      NumberAnimation { to: 0.92; duration: 1800; easing.type: Easing.InOutSine }
+                  }
+              }
+
+              Rectangle {
+                  id: glowOrb2
+                  width: 320; height: 320; radius: 160
+                  x: parent.width * 0.75 - 160
+                  y: parent.height * 0.5 - 160
+                  color: "#0284c7"
+                  opacity: 0.24
+                  SequentialAnimation on scale {
+                      loops: Animation.Infinite
+                      NumberAnimation { to: 0.90; duration: 1900; easing.type: Easing.InOutSine }
+                      NumberAnimation { to: 1.20; duration: 1900; easing.type: Easing.InOutSine }
+                  }
+              }
+
+              Rectangle {
+                  id: glassCard
+                  anchors.centerIn: parent
+                  width: 460
+                  height: 210
+                  radius: 28
+                  color: Qt.rgba(15/255, 23/255, 42/255, 0.42)
+                  border.color: Qt.rgba(186/255, 230/255, 253/255, 0.35)
+                  border.width: 1.5
+                  opacity: 0
+                  scale: 0.88
+
+                  Rectangle {
+                      anchors.top: parent.top
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.leftMargin: 24
+                      anchors.rightMargin: 24
+                      height: 2
+                      radius: 1
+                      color: Qt.rgba(255, 255, 255, 0.48)
+                  }
+
+                  Column {
+                      anchors.centerIn: parent
+                      spacing: 12
+
+                      Text {
+                          anchors.horizontalCenter: parent.horizontalCenter
+                          text: "Arch Linux"
+                          font.family: "Inter"
+                          font.pixelSize: 48
+                          font.weight: Font.Bold
+                          color: "#f8fafc"
+                          style: Text.Outline
+                          styleColor: Qt.rgba(56/255, 189/255, 248/255, 0.35)
+                      }
+
+                      Rectangle {
+                          anchors.horizontalCenter: parent.horizontalCenter
+                          width: 180
+                          height: 3
+                          radius: 2
+                          color: Qt.rgba(56/255, 189/255, 248/255, 0.25)
+
+                          Rectangle {
+                              id: shimmer
+                              width: 72
+                              height: 3
+                              radius: 2
+                              color: "#38bdf8"
+                              SequentialAnimation on x {
+                                  loops: Animation.Infinite
+                                  NumberAnimation { from: 0; to: 108; duration: 950; easing.type: Easing.InOutCubic }
+                                  NumberAnimation { from: 108; to: 0; duration: 950; easing.type: Easing.InOutCubic }
+                              }
+                          }
+                      }
+
+                      Text {
+                          anchors.horizontalCenter: parent.horizontalCenter
+                          text: "By Rudra"
+                          font.family: "Inter"
+                          font.pixelSize: 22
+                          font.weight: Font.DemiBold
+                          font.letterSpacing: 4
+                          color: "#7dd3fc"
+                      }
+                  }
+              }
+
+              ParallelAnimation {
+                  id: introAnim
+                  running: true
+                  NumberAnimation { target: glassCard; property: "opacity"; from: 0; to: 1; duration: 550; easing.type: Easing.OutCubic }
+                  NumberAnimation { target: glassCard; property: "scale"; from: 0.88; to: 1.0; duration: 550; easing.type: Easing.OutBack }
+              }
+
+              NumberAnimation {
+                  id: fadeOutAnim
+                  target: root
+                  property: "opacity"
+                  to: 0
+                  duration: 380
+                  easing.type: Easing.InCubic
+              }
+          }
+          EOF
+
+          # =====================================================================
           # STYLISH FLOATING 3D GLASSY "Keyboard" + RIGHT-EDGE SLIDE COPY/PASTE/ENTER
           # =====================================================================
           cat << 'KB_EOF' > /usr/local/bin/keyboard-daemon.py
@@ -353,7 +508,6 @@ jobs:
                       if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
                           out = subprocess.check_output(["hyprctl", "activewindow"], text=True, timeout=0.3).lower()
                           return any(t in out for t in ("konsole", "kitty", "alacritty", "foot", "wezterm", "yakuake"))
-                      # KDE Plasma Wayland fallback: check focused window or Konsole active
                       out = subprocess.check_output(
                           ["qdbus6", "org.kde.KWin", "/KWin", "org.kde.KWin.supportInformation"],
                           text=True, timeout=0.4
@@ -363,7 +517,6 @@ jobs:
                               return True
                   except Exception:
                       pass
-                  # Fallback check via pgrep if konsole/kitty running & user tapped Copy/Paste inside it
                   try:
                       res = subprocess.run(["pgrep", "-x", "konsole"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                       if res.returncode == 0:
@@ -597,7 +750,7 @@ jobs:
           systemctl enable NetworkManager bluetooth sddm sshd systemd-timesyncd earlyoom m21-max-power
           systemctl disable docker containerd ollama 2>/dev/null || true
 
-          # KDE Plasma 6.8: Frame-1 90-Degree Landscape + Glassy Translucent Taskbar + High-Animated UI + Silent Keyboard Autostart (ZERO Desktop Icons!)
+          # KDE Plasma 6.8: Frame-1 90-Degree Landscape + Glassy Translucent Taskbar + Glassy Boot Animation + Silent Keyboard Autostart
           mkdir -p /home/rudra/.config/plasma-workspace/env /home/rudra/.config/autostart /home/rudra/.config/kitty /home/rudra/.config/hypr /home/rudra/.config/waybar /home/rudra/Desktop
 
           cat << 'EOF' > /home/rudra/.config/plasma-workspace/env/m21-env.sh
@@ -612,6 +765,11 @@ jobs:
           Name=Keyboard
           Exec=/usr/local/bin/keyboard
           X-KDE-Autostart-Phase=2
+          EOF
+
+          cat << 'EOF' > /home/rudra/.config/ksplashrc
+          [KSplash]
+          Theme=org.m21.archrudra.splash
           EOF
 
           cat << 'EOF' > /home/rudra/.config/kwinrc
@@ -737,17 +895,19 @@ jobs:
           sudo chmod 755 /mnt/arch/tmp/setup_master_v2.sh
           sudo chroot /mnt/arch /tmp/setup_master_v2.sh
 
-      - name: 15-Point ARM64 QEMU Verification Gate
+      - name: 16-Point ARM64 QEMU Verification Gate
         run: |
           sudo chroot /mnt/arch /bin/bash -c '
           set -e
-          echo "=== 15-POINT VERIFICATION GATE ==="
+          echo "=== 16-POINT VERIFICATION GATE ==="
           pacman -Q mesa vulkan-panfrost plasma-desktop systemsettings dolphin konsole plasma-keyboard qt6-virtualkeyboard kscreen gtk4 gtk4-layer-shell python-gobject python-evdev sddm networkmanager bluez earlyoom zram-generator python nodejs git
           python3 -m py_compile /usr/local/bin/keyboard-daemon.py
           python3 -c "import gi; gi.require_version(\"Gtk\", \"4.0\"); gi.require_version(\"Gtk4LayerShell\", \"1.0\"); from gi.repository import Gtk, Gtk4LayerShell; import evdev; print(\"GTK4_LAYERSHELL_EVDEV_OK\")"
           test -x /usr/local/bin/keyboard
           test -x /usr/bin/plasma-keyboard
           ldd /usr/bin/plasma-keyboard | grep -q "not found" && exit 1 || echo "PLASMA_KEYBOARD_LIBS_OK"
+          test -f /usr/share/plasma/look-and-feel/org.m21.archrudra.splash/contents/splash/Splash.qml
+          grep -q "org.m21.archrudra.splash" /home/rudra/.config/ksplashrc
           test -x /usr/bin/kscreen-doctor
           test -f /home/rudra/.config/kwinoutputconfig.json
           test -f /home/rudra/.config/autostart/keyboard.desktop
@@ -758,7 +918,7 @@ jobs:
           test ! -L /etc/systemd/system/multi-user.target.wants/docker.service
           test -L /sbin/init
           stat -c "%a %U:%G" / /usr /usr/bin /usr/lib /usr/share
-          echo "ALL_15_CHECKS_PASSED_OK"
+          echo "ALL_16_CHECKS_PASSED_OK"
           '
 
       - name: Clean unmount, e2fsck, compress & split
@@ -781,4 +941,4 @@ jobs:
           TAG="v-m21-master-arch-v2-$(date +%Y%m%d-%H%M)"
           gh release create "$TAG" m21-arch-rootfs.img.zst.part-* SHA256SUMS.txt \
             --title "M21 Master Arch Linux ARM v2.0 Max-Power ($TAG)" \
-            --notes "A-to-Z Master Arch Linux ARM v2.0: 3D Glassy Floating Keyboard + Right-Edge Slide Copy/Paste/Enter (Konsole+Apps), Glassy Translucent Taskbar, Frame-1 90-deg Landscape, Silent Boot, Max CPU/GPU/IO Power, EarlyOOM, Coding+Hacking+46-Agent Suite, 15-point ARM64 verified."
+            --notes "A-to-Z Master Arch Linux ARM v2.0: Glassy Arch Linux By Rudra boot splash, 3D Glassy Floating Keyboard + Right-Edge Slide Copy/Paste/Enter (Konsole+Apps), Glassy Translucent Taskbar, Frame-1 90-deg Landscape, Silent Boot, Max CPU/GPU/IO Power, EarlyOOM, Coding+Hacking+46-Agent Suite, 16-point ARM64 verified."
