@@ -244,6 +244,27 @@ jobs:
           UFS9611EOF
           python3 - << 'CLKUFSEOF'
           f = 'drivers/clk/samsung/clk-exynos9610.c'
+          clk_s = open(f).read()
+          import re
+          for tbl, entries in [
+              ('pll_cpucl0_rate_table', [
+                  '\tPLL_35XX_RATE(26 * MHZ, 1742000000U, 268, 2, 1),',
+                  '\tPLL_35XX_RATE(26 * MHZ, 1326000000U, 204, 2, 1),',
+              ]),
+              ('pll_g3d_rate_table', [
+                  '\tPLL_35XX_RATE(26 * MHZ, 1053000000U, 162, 2, 1),',
+                  '\tPLL_35XX_RATE(26 * MHZ, 845000000U, 130, 2, 1),',
+                  '\tPLL_35XX_RATE(26 * MHZ, 546000000U, 168, 2, 2),',
+              ]),
+          ]:
+              m = re.search(r'(static const struct samsung_pll_rate_table ' + tbl + r'\[\][^=]*=\s*\{)', clk_s)
+              if m:
+                  for e in entries:
+                      hz = e.split(',')[1].strip()
+                      if hz not in clk_s[m.end():m.end()+600]:
+                          clk_s = clk_s[:m.end()] + '\n' + e + clk_s[m.end():]
+                          print(f'Injected {hz} into {tbl}')
+          open(f, 'w').write(clk_s)
           s = open(f).read()
           i = s.index('CLK_DOUT_CMU_FSYS_MMC_EMBD,')
           end = s.index('),', i) + 2

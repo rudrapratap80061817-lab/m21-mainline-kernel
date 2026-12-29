@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Samsung Galaxy M21 (SM-M215F / Exynos 9611)
- * - S2MPU09 PMIC USB LDO12/13/14 + BTP LDO38 via ACPM channel 2
- * - Exynos 9611 ACPM DVFS (channel 0, exact cmucal-vclk.h IDs):
- *   0=CPUCL0 (1742 MHz), 1=CPUCL1 (2314 MHz), 2=G3D (1053 MHz), 5=MIF (2093 MHz)
- * - Exynos 9611 ACPM TMU Thermal (channel 7, zones 0=BIG, 1=LITTLE, 2=G3D)
- *   with safe hysteresis thermal throttle guard
+ * - S2MPU09 PMIC USB LDO12/13/14 + BTP LDO38 via working ACPM channel 2
+ * - Safe S2MPU09 Buck voltage setup via ACPM channel 2 (B2=CPUCL1, B3=CPUCL0, B5=G3D)
+ * - Direct CMU PLL turbo (CPUCL0=1742 MHz, G3D=1053 MHz) via clk-exynos9610 (zero ch0 timeout)
+ * - Direct MMIO 0x10070000 TMU live temperature + safe throttle guard (zero ch7 timeout)
  */
+#include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/firmware/samsung/exynos-acpm-protocol.h>
+#include <linux/io.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -19,297 +20,278 @@
 #define S2MPU09_PMIC_TYPE       0x01
 #define S2MPU09_SPEEDY_CHAN     0
 #define S2MPU09_REG_ID          0x00
+#define S2MPU09_REG_B1OUT       0x19 /* vdd_mif    */
+#define S2MPU09_REG_B2OUT       0x1b /* vdd_cpucl1 */
+#define S2MPU09_REG_B3OUT       0x1d /* vdd_cpucl0 */
+#define S2MPU09_REG_B5OUT       0x21 /* vdd_g3d    */
 #define S2MPU09_REG_L12CTRL     0x45
 #define S2MPU09_REG_L13CTRL     0x46
 #define S2MPU09_REG_L14CTRL     0x47
 #define S2MPU09_REG_L38CTRL     0x5f
 #define S2MPU09_LDO_EN_MASK     0xc0
 
-#define EXYNOS9611_DVFS_CHAN    0
-#define DVFS_ID_CPUCL0          0
-#define DVFS_ID_CPUCL1          1
-#define DVFS_ID_G3D             2
-#define DVFS_ID_MIF             5
+/* S2MPU09 Buck1-8: V(uV) = 300000 + reg * 6250 */
+#define S2MPU09_BUCK_UV(r)      (300000U + ((unsigned int)(r) * 6250U))
+#define S2MPU09_BUCK_REG(mv)    ((u8)(((mv) * 1000U - 300000U) / 6250U))
 
-#define EXYNOS9611_TMU_CHAN     7
-#define TMU_TZ_BIG              0
-#define TMU_TZ_LITTLE           1
-#define TMU_TZ_G3D              2
+#define EXYNOS9611_TMU_PHYS     0x10070000UL
+#define EXYNOS9611_TMU_SIZE     0x700UL
+#define TMU_REG_TRIMINFO(p)     ((p) * 4U)
+#define TMU_REG_TEMP1_0         0x40U
+#define TMU_REG_TEMP4_2         0x44U
 
-#define MAX_CPUCL0_KHZ          1742000UL
-#define MAX_CPUCL1_KHZ          2314000UL
-#define MAX_G3D_KHZ             1053000UL
-#define MAX_MIF_KHZ             2093000UL
+#define TARGET_CPUCL0_HZ        1742000000UL
+#define SAFE_CPUCL0_HZ          1326000000UL
+#define TARGET_G3D_HZ           1053000000UL
+#define WARM_G3D_HZ              845000000UL
+#define HOT_G3D_HZ               546000000UL
 
 struct m21_acpm_priv {
 	struct device *dev;
 	struct acpm_handle *acpm;
+	void __iomem *tmu_base;
+	u32 trim_err[3]; /* 0=G3D(P0), 1=LITTLE(P1), 2=BIG(P2) */
+	struct clk *clk_cpucl0;
+	struct clk *clk_g3d;
 	struct delayed_work thermal_work;
-	bool dvfs_ready;
-	bool tmu_ready;
-	int thermal_state; /* 0=MAX_TURBO, 1=WARM, 2=HOT */
+	int thermal_state; /* 0=TURBO, 1=WARM, 2=HOT */
 };
 
-static int m21_dvfs_set_khz(struct m21_acpm_priv *priv, unsigned int id,
-			    unsigned long khz, unsigned long min_k, unsigned long max_k)
+static int m21_pmic_read(struct m21_acpm_priv *p, u8 reg, u8 *val)
 {
-	if (!priv || !priv->acpm || !priv->dvfs_ready)
-		return -EOPNOTSUPP;
-	if (khz < min_k)
-		khz = min_k;
-	if (khz > max_k)
-		khz = max_k;
-	return priv->acpm->ops->dvfs.set_rate(priv->acpm, EXYNOS9611_DVFS_CHAN,
-					      id, khz * 1000UL);
+	return p->acpm->ops->pmic.read_reg(p->acpm, S2MPU09_ACPM_CHAN,
+					   S2MPU09_PMIC_TYPE, reg,
+					   S2MPU09_SPEEDY_CHAN, val);
 }
 
-static unsigned long m21_dvfs_get_khz(struct m21_acpm_priv *priv, unsigned int id)
+static int m21_pmic_write(struct m21_acpm_priv *p, u8 reg, u8 val)
 {
-	if (!priv || !priv->acpm)
-		return 0;
-	return priv->acpm->ops->dvfs.get_rate(priv->acpm, EXYNOS9611_DVFS_CHAN, id) / 1000UL;
+	return p->acpm->ops->pmic.write_reg(p->acpm, S2MPU09_ACPM_CHAN,
+					    S2MPU09_PMIC_TYPE, reg,
+					    S2MPU09_SPEEDY_CHAN, val);
 }
 
-static int m21_tmu_read_c(struct m21_acpm_priv *priv, u8 tz)
+static int m21_pmic_update(struct m21_acpm_priv *p, u8 reg, u8 val, u8 mask)
 {
-	int raw = 0, ret;
+	return p->acpm->ops->pmic.update_reg(p->acpm, S2MPU09_ACPM_CHAN,
+					     S2MPU09_PMIC_TYPE, reg,
+					     S2MPU09_SPEEDY_CHAN, val, mask);
+}
 
-	if (!priv || !priv->acpm || !priv->acpm->ops->tmu.read_temp)
+static int m21_tmu_read_zone(struct m21_acpm_priv *p, int idx)
+{
+	u32 raw, code;
+	int temp;
+
+	if (!p->tmu_base)
 		return -1;
-	ret = priv->acpm->ops->tmu.read_temp(priv->acpm, EXYNOS9611_TMU_CHAN, tz, &raw);
-	if (ret)
+	if (idx == 0) {
+		raw = readl(p->tmu_base + TMU_REG_TEMP1_0);
+		code = raw & 0x1ffU;
+	} else if (idx == 1) {
+		raw = readl(p->tmu_base + TMU_REG_TEMP1_0);
+		code = (raw >> 9) & 0x1ffU;
+	} else {
+		raw = readl(p->tmu_base + TMU_REG_TEMP4_2);
+		code = raw & 0x1ffU;
+	}
+	if (!code || code == 0x1ffU)
 		return -1;
-	if (raw > 1000)
-		raw /= 1000;
-	return raw;
+	temp = (int)code - (int)p->trim_err[idx] + 25;
+	if (temp < 0 || temp > 125)
+		return -1;
+	return temp;
+}
+
+static void m21_set_clocks(struct m21_acpm_priv *p, unsigned long cpu0_hz,
+			   unsigned long g3d_hz)
+{
+	int ret;
+
+	if (p->clk_cpucl0 && cpu0_hz) {
+		ret = clk_set_rate(p->clk_cpucl0, cpu0_hz);
+		dev_info(p->dev, "m21_perf: CPUCL0 -> %lu MHz (ret=%d, now=%lu MHz)\n",
+			 cpu0_hz / 1000000UL, ret,
+			 clk_get_rate(p->clk_cpucl0) / 1000000UL);
+	}
+	if (p->clk_g3d && g3d_hz) {
+		ret = clk_set_rate(p->clk_g3d, g3d_hz);
+		if (ret && g3d_hz > WARM_G3D_HZ)
+			ret = clk_set_rate(p->clk_g3d, WARM_G3D_HZ);
+		if (ret && g3d_hz > HOT_G3D_HZ)
+			ret = clk_set_rate(p->clk_g3d, HOT_G3D_HZ);
+		dev_info(p->dev, "m21_perf: G3D -> %lu MHz (ret=%d, now=%lu MHz)\n",
+			 g3d_hz / 1000000UL, ret,
+			 clk_get_rate(p->clk_g3d) / 1000000UL);
+	}
 }
 
 static void m21_thermal_work_fn(struct work_struct *work)
 {
-	struct m21_acpm_priv *priv = container_of(to_delayed_work(work),
-						  struct m21_acpm_priv, thermal_work);
-	int tb, tl, tg, tmax;
+	struct m21_acpm_priv *p = container_of(to_delayed_work(work),
+					       struct m21_acpm_priv, thermal_work);
+	int tg, tl, tb, tmax;
 
-	if (!priv->dvfs_ready || !priv->tmu_ready)
-		return;
-
-	tb = m21_tmu_read_c(priv, TMU_TZ_BIG);
-	tl = m21_tmu_read_c(priv, TMU_TZ_LITTLE);
-	tg = m21_tmu_read_c(priv, TMU_TZ_G3D);
+	tg = m21_tmu_read_zone(p, 0);
+	tl = m21_tmu_read_zone(p, 1);
+	tb = m21_tmu_read_zone(p, 2);
 	tmax = max(tb, max(tl, tg));
 
 	if (tmax >= 10 && tmax <= 120) {
-		if (tmax >= 90 && priv->thermal_state != 2) {
-			m21_dvfs_set_khz(priv, DVFS_ID_CPUCL1, 1326000, 936000, MAX_CPUCL1_KHZ);
-			m21_dvfs_set_khz(priv, DVFS_ID_CPUCL0, 1326000, 403000, MAX_CPUCL0_KHZ);
-			m21_dvfs_set_khz(priv, DVFS_ID_G3D,     572000, 260000, MAX_G3D_KHZ);
-			priv->thermal_state = 2;
-			dev_warn(priv->dev, "m21_tmu: HOT %dC (B=%d L=%d G=%d) -> protect clocks\n",
+		if (tmax >= 90 && p->thermal_state != 2) {
+			m21_set_clocks(p, SAFE_CPUCL0_HZ, HOT_G3D_HZ);
+			p->thermal_state = 2;
+			dev_warn(p->dev, "m21_tmu: HOT %dC (B=%d L=%d G=%d)\n",
 				 tmax, tb, tl, tg);
-		} else if (tmax >= 80 && priv->thermal_state == 0) {
-			m21_dvfs_set_khz(priv, DVFS_ID_CPUCL1, 1742000, 936000, MAX_CPUCL1_KHZ);
-			m21_dvfs_set_khz(priv, DVFS_ID_G3D,     845000, 260000, MAX_G3D_KHZ);
-			priv->thermal_state = 1;
-			dev_info(priv->dev, "m21_tmu: WARM %dC (B=%d L=%d G=%d) -> step-down\n",
+		} else if (tmax >= 80 && p->thermal_state == 0) {
+			m21_set_clocks(p, 0, WARM_G3D_HZ);
+			p->thermal_state = 1;
+			dev_info(p->dev, "m21_tmu: WARM %dC (B=%d L=%d G=%d)\n",
 				 tmax, tb, tl, tg);
-		} else if (tmax <= 72 && priv->thermal_state != 0) {
-			m21_dvfs_set_khz(priv, DVFS_ID_MIF,    MAX_MIF_KHZ,    421000, MAX_MIF_KHZ);
-			m21_dvfs_set_khz(priv, DVFS_ID_CPUCL0, MAX_CPUCL0_KHZ, 403000, MAX_CPUCL0_KHZ);
-			m21_dvfs_set_khz(priv, DVFS_ID_CPUCL1, MAX_CPUCL1_KHZ, 936000, MAX_CPUCL1_KHZ);
-			m21_dvfs_set_khz(priv, DVFS_ID_G3D,    MAX_G3D_KHZ,    260000, MAX_G3D_KHZ);
-			priv->thermal_state = 0;
-			dev_info(priv->dev, "m21_tmu: COOL %dC -> restored MAX_TURBO\n", tmax);
+		} else if (tmax <= 72 && p->thermal_state != 0) {
+			m21_set_clocks(p, TARGET_CPUCL0_HZ, TARGET_G3D_HZ);
+			p->thermal_state = 0;
+			dev_info(p->dev, "m21_tmu: COOL %dC -> MAX TURBO\n", tmax);
 		}
 	}
-
-	schedule_delayed_work(&priv->thermal_work, msecs_to_jiffies(2000));
+	schedule_delayed_work(&p->thermal_work, msecs_to_jiffies(3000));
 }
 
-#define DEFINE_DVFS_ATTR(_name, _id, _min_k, _max_k) \
-static ssize_t _name##_show(struct device *dev, struct device_attribute *attr, char *buf) \
-{ \
-	struct m21_acpm_priv *priv = dev_get_drvdata(dev); \
-	return sysfs_emit(buf, "%lu\n", m21_dvfs_get_khz(priv, _id)); \
-} \
-static ssize_t _name##_store(struct device *dev, struct device_attribute *attr, \
-			     const char *buf, size_t count) \
-{ \
-	struct m21_acpm_priv *priv = dev_get_drvdata(dev); \
-	unsigned long khz; \
-	int ret; \
-	if (kstrtoul(buf, 10, &khz)) \
-		return -EINVAL; \
-	ret = m21_dvfs_set_khz(priv, _id, khz, _min_k, _max_k); \
-	return ret ? ret : count; \
-} \
-static DEVICE_ATTR_RW(_name)
-
-DEFINE_DVFS_ATTR(cpucl0_khz, DVFS_ID_CPUCL0, 403000, MAX_CPUCL0_KHZ);
-DEFINE_DVFS_ATTR(cpucl1_khz, DVFS_ID_CPUCL1, 936000, MAX_CPUCL1_KHZ);
-DEFINE_DVFS_ATTR(gpu_khz,    DVFS_ID_G3D,    260000, MAX_G3D_KHZ);
-DEFINE_DVFS_ATTR(mif_khz,    DVFS_ID_MIF,    421000, MAX_MIF_KHZ);
-
-#define DEFINE_TEMP_ATTR(_name, _tz) \
-static ssize_t _name##_show(struct device *dev, struct device_attribute *attr, char *buf) \
-{ \
-	struct m21_acpm_priv *priv = dev_get_drvdata(dev); \
-	return sysfs_emit(buf, "%d\n", m21_tmu_read_c(priv, _tz)); \
-} \
-static DEVICE_ATTR_RO(_name)
-
-DEFINE_TEMP_ATTR(temp_big_c,    TMU_TZ_BIG);
-DEFINE_TEMP_ATTR(temp_little_c, TMU_TZ_LITTLE);
-DEFINE_TEMP_ATTR(temp_g3d_c,    TMU_TZ_G3D);
-
-static ssize_t thermal_state_show(struct device *dev, struct device_attribute *attr, char *buf)
+static ssize_t perf_status_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
 {
-	struct m21_acpm_priv *priv = dev_get_drvdata(dev);
-	const char *s = priv->thermal_state == 2 ? "HOT_THROTTLE" :
-			priv->thermal_state == 1 ? "WARM_THROTTLE" : "MAX_TURBO";
-	return sysfs_emit(buf, "%s\n", s);
+	struct m21_acpm_priv *p = dev_get_drvdata(dev);
+	int tg = m21_tmu_read_zone(p, 0);
+	int tl = m21_tmu_read_zone(p, 1);
+	int tb = m21_tmu_read_zone(p, 2);
+	unsigned long c0 = p->clk_cpucl0 ? clk_get_rate(p->clk_cpucl0) / 1000000UL : 0;
+	unsigned long g3 = p->clk_g3d ? clk_get_rate(p->clk_g3d) / 1000000UL : 0;
+
+	return sysfs_emit(buf, "CPUCL0=%luMHz G3D=%luMHz TEMP_BIG=%dC TEMP_LIT=%dC TEMP_G3D=%dC STATE=%d\n",
+			  c0, g3, tb, tl, tg, p->thermal_state);
 }
-static DEVICE_ATTR_RO(thermal_state);
+static DEVICE_ATTR_RO(perf_status);
 
-static struct attribute *m21_dvfs_attrs[] = {
-	&dev_attr_cpucl0_khz.attr,
-	&dev_attr_cpucl1_khz.attr,
-	&dev_attr_gpu_khz.attr,
-	&dev_attr_mif_khz.attr,
-	&dev_attr_temp_big_c.attr,
-	&dev_attr_temp_little_c.attr,
-	&dev_attr_temp_g3d_c.attr,
-	&dev_attr_thermal_state.attr,
-	NULL,
-};
-
-static const struct attribute_group m21_dvfs_group = {
-	.attrs = m21_dvfs_attrs,
-};
-
-static void m21_enable_ldo(struct device *dev, struct acpm_handle *acpm,
-			   const char *name, u8 reg)
+static struct clk *m21_find_pll_clk(struct clk *c, const char *target_name)
 {
-	u8 before = 0, after = 0;
-	int ret;
+	int depth;
 
-	ret = acpm->ops->pmic.read_reg(acpm, S2MPU09_ACPM_CHAN,
-				       S2MPU09_PMIC_TYPE, reg,
-				       S2MPU09_SPEEDY_CHAN, &before);
-	if (ret) {
-		dev_warn(dev, "m21_s2mpu09: %s (0x%02x) read err=%d\n", name, reg, ret);
-		return;
+	for (depth = 0; c && depth < 6; depth++) {
+		const char *n = __clk_get_name(c);
+
+		if (n && strstr(n, target_name))
+			return c;
+		c = clk_get_parent(c);
 	}
-	if ((before & S2MPU09_LDO_EN_MASK) != S2MPU09_LDO_EN_MASK) {
-		ret = acpm->ops->pmic.update_reg(acpm, S2MPU09_ACPM_CHAN,
-						 S2MPU09_PMIC_TYPE, reg,
-						 S2MPU09_SPEEDY_CHAN,
-						 S2MPU09_LDO_EN_MASK,
-						 S2MPU09_LDO_EN_MASK);
-		if (ret)
-			dev_warn(dev, "m21_s2mpu09: %s (0x%02x) update err=%d\n", name, reg, ret);
-		acpm->ops->pmic.read_reg(acpm, S2MPU09_ACPM_CHAN,
-					 S2MPU09_PMIC_TYPE, reg,
-					 S2MPU09_SPEEDY_CHAN, &after);
-		dev_info(dev, "m21_s2mpu09: %s (0x%02x): 0x%02x -> 0x%02x\n",
-			 name, reg, before, after);
-	} else {
-		dev_info(dev, "m21_s2mpu09: %s (0x%02x) already ON (0x%02x)\n",
-			 name, reg, before);
-	}
+	return NULL;
 }
 
 static int m21_s2mpu09_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
-	struct device_node *acpm_np;
-	struct acpm_handle *acpm;
-	struct m21_acpm_priv *priv;
-	unsigned long cl0_b, cl1_b, g3d_b, mif_b;
-	int ret, r0, r1, rg, rm, tb, tl, tg;
-	u8 chipid = 0;
+	struct device_node *acpm_np, *np;
+	struct m21_acpm_priv *p;
+	u8 id = 0, v1 = 0, v2 = 0, v3 = 0, v5 = 0, l38 = 0;
+	int ret, i;
+
+	p = devm_kzalloc(dev, sizeof(*p), GFP_KERNEL);
+	if (!p)
+		return -ENOMEM;
+	p->dev = dev;
+	platform_set_drvdata(pdev, p);
 
 	acpm_np = of_parse_phandle(dev->of_node, "samsung,acpm-ipc", 0);
 	if (!acpm_np)
-		return -ENODEV;
+		return dev_err_probe(dev, -ENODEV, "missing samsung,acpm-ipc phandle\n");
 
-	acpm = devm_acpm_get_by_node(dev, acpm_np);
+	p->acpm = (struct acpm_handle *)devm_acpm_get_by_node(dev, acpm_np);
 	of_node_put(acpm_np);
-	if (IS_ERR(acpm))
-		return dev_err_probe(dev, PTR_ERR(acpm), "m21_s2mpu09: acpm not ready\n");
+	if (IS_ERR(p->acpm))
+		return dev_err_probe(dev, PTR_ERR(p->acpm), "deferring ACPM handle\n");
 
-	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
-	if (!priv)
-		return -ENOMEM;
-	priv->dev = dev;
-	priv->acpm = acpm;
-	INIT_DELAYED_WORK(&priv->thermal_work, m21_thermal_work_fn);
-	platform_set_drvdata(pdev, priv);
+	ret = m21_pmic_read(p, S2MPU09_REG_ID, &id);
+	dev_info(dev, "m21_s2mpu09: ACPM ch2 ready ret=%d CHIPID=0x%02x\n", ret, id);
 
-	ret = acpm->ops->pmic.read_reg(acpm, S2MPU09_ACPM_CHAN,
-				       S2MPU09_PMIC_TYPE, S2MPU09_REG_ID,
-				       S2MPU09_SPEEDY_CHAN, &chipid);
-	dev_info(dev, "m21_s2mpu09: ACPM PMIC probe ret=%d CHIPID=0x%02x\n", ret, chipid);
-	if (!ret) {
-		m21_enable_ldo(dev, acpm, "LDO12_USB0P85", S2MPU09_REG_L12CTRL);
-		m21_enable_ldo(dev, acpm, "LDO13_USB1P8",  S2MPU09_REG_L13CTRL);
-		m21_enable_ldo(dev, acpm, "LDO14_USB3P3",  S2MPU09_REG_L14CTRL);
-		m21_enable_ldo(dev, acpm, "LDO38_BTP3P3",  S2MPU09_REG_L38CTRL);
+	/* 1. Keep USB LDO12/13/14 + BTP LDO38 enabled */
+	m21_pmic_update(p, S2MPU09_REG_L12CTRL, 0xc0, S2MPU09_LDO_EN_MASK);
+	m21_pmic_update(p, S2MPU09_REG_L13CTRL, 0xc0, S2MPU09_LDO_EN_MASK);
+	m21_pmic_update(p, S2MPU09_REG_L14CTRL, 0xc0, S2MPU09_LDO_EN_MASK);
+	m21_pmic_read(p, S2MPU09_REG_L38CTRL, &l38);
+	m21_pmic_update(p, S2MPU09_REG_L38CTRL, 0xc0, S2MPU09_LDO_EN_MASK);
+
+	/* 2. Safe S2MPU09 Buck voltages BEFORE PLL turbo (B2=1150mV, B3=1100mV, B5=1050mV) */
+	m21_pmic_read(p, S2MPU09_REG_B1OUT, &v1);
+	m21_pmic_read(p, S2MPU09_REG_B2OUT, &v2);
+	m21_pmic_read(p, S2MPU09_REG_B3OUT, &v3);
+	m21_pmic_read(p, S2MPU09_REG_B5OUT, &v5);
+	dev_info(dev, "m21_perf: boot bucks MIF=%umV BIG=%umV LIT=%umV G3D=%umV\n",
+		 S2MPU09_BUCK_UV(v1) / 1000U, S2MPU09_BUCK_UV(v2) / 1000U,
+		 S2MPU09_BUCK_UV(v3) / 1000U, S2MPU09_BUCK_UV(v5) / 1000U);
+
+	if (S2MPU09_BUCK_UV(v2) < 1150000U)
+		m21_pmic_write(p, S2MPU09_REG_B2OUT, S2MPU09_BUCK_REG(1150));
+	if (S2MPU09_BUCK_UV(v3) < 1100000U)
+		m21_pmic_write(p, S2MPU09_REG_B3OUT, S2MPU09_BUCK_REG(1100));
+	if (S2MPU09_BUCK_UV(v5) < 1050000U)
+		m21_pmic_write(p, S2MPU09_REG_B5OUT, S2MPU09_BUCK_REG(1050));
+	usleep_range(5000, 10000);
+
+	m21_pmic_read(p, S2MPU09_REG_B2OUT, &v2);
+	m21_pmic_read(p, S2MPU09_REG_B3OUT, &v3);
+	m21_pmic_read(p, S2MPU09_REG_B5OUT, &v5);
+	dev_info(dev, "m21_perf: turbo bucks BIG=%umV LIT=%umV G3D=%umV\n",
+		 S2MPU09_BUCK_UV(v2) / 1000U, S2MPU09_BUCK_UV(v3) / 1000U,
+		 S2MPU09_BUCK_UV(v5) / 1000U);
+
+	/* 3. Direct CMU PLL lookup & turbo (zero ACPM ch0) */
+	np = of_find_compatible_node(NULL, NULL, "samsung,exynos9610-cmu-cpucl0");
+	if (np) {
+		struct clk *c = of_clk_get(np, 0);
+
+		of_node_put(np);
+		if (!IS_ERR(c))
+			p->clk_cpucl0 = c;
+	}
+	np = of_find_compatible_node(NULL, NULL, "arm,mali-bifrost");
+	if (np) {
+		struct clk *c = of_clk_get_by_name(np, "core");
+
+		of_node_put(np);
+		if (!IS_ERR(c)) {
+			struct clk *pll = m21_find_pll_clk(c, "fout_g3d_pll");
+
+			p->clk_g3d = pll ? pll : c;
+		}
+	}
+	m21_set_clocks(p, TARGET_CPUCL0_HZ, TARGET_G3D_HZ);
+
+	/* 4. Direct MMIO 0x10070000 TMU read-only telemetry + guard (zero ACPM ch7) */
+	p->tmu_base = devm_ioremap(dev, EXYNOS9611_TMU_PHYS, EXYNOS9611_TMU_SIZE);
+	if (p->tmu_base) {
+		for (i = 0; i < 3; i++) {
+			u32 tr = readl(p->tmu_base + TMU_REG_TRIMINFO(i)) & 0x1ffU;
+
+			p->trim_err[i] = (tr >= 20 && tr <= 150) ? tr : 55;
+		}
+		dev_info(dev, "m21_tmu: MMIO ready trim=(%u,%u,%u) C=(B=%d L=%d G=%d)\n",
+			 p->trim_err[2], p->trim_err[1], p->trim_err[0],
+			 m21_tmu_read_zone(p, 2), m21_tmu_read_zone(p, 1),
+			 m21_tmu_read_zone(p, 0));
+		INIT_DELAYED_WORK(&p->thermal_work, m21_thermal_work_fn);
+		schedule_delayed_work(&p->thermal_work, msecs_to_jiffies(3000));
 	}
 
-	/* Exynos 9611 ACPM DVFS (channel 0) */
-	cl0_b = m21_dvfs_get_khz(priv, DVFS_ID_CPUCL0);
-	cl1_b = m21_dvfs_get_khz(priv, DVFS_ID_CPUCL1);
-	g3d_b = m21_dvfs_get_khz(priv, DVFS_ID_G3D);
-	mif_b = m21_dvfs_get_khz(priv, DVFS_ID_MIF);
-	dev_info(dev, "m21_dvfs BEFORE (ch0): CL0=%lu kHz CL1=%lu kHz G3D=%lu kHz MIF=%lu kHz\n",
-		 cl0_b, cl1_b, g3d_b, mif_b);
-
-	if (cl0_b >= 100000 && cl0_b <= 2500000 && g3d_b >= 100000 && g3d_b <= 1500000) {
-		priv->dvfs_ready = true;
-		rm = m21_dvfs_set_khz(priv, DVFS_ID_MIF,    MAX_MIF_KHZ,    421000, MAX_MIF_KHZ);
-		r0 = m21_dvfs_set_khz(priv, DVFS_ID_CPUCL0, MAX_CPUCL0_KHZ, 403000, MAX_CPUCL0_KHZ);
-		r1 = m21_dvfs_set_khz(priv, DVFS_ID_CPUCL1, MAX_CPUCL1_KHZ, 936000, MAX_CPUCL1_KHZ);
-		rg = m21_dvfs_set_khz(priv, DVFS_ID_G3D,    MAX_G3D_KHZ,    260000, MAX_G3D_KHZ);
-		usleep_range(5000, 8000);
-		dev_info(dev, "m21_dvfs MAX_TURBO (ret=%d/%d/%d/%d): CL0=%lu kHz CL1=%lu kHz G3D=%lu kHz MIF=%lu kHz\n",
-			 r0, r1, rg, rm,
-			 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL0),
-			 m21_dvfs_get_khz(priv, DVFS_ID_CPUCL1),
-			 m21_dvfs_get_khz(priv, DVFS_ID_G3D),
-			 m21_dvfs_get_khz(priv, DVFS_ID_MIF));
-	} else {
-		dev_warn(dev, "m21_dvfs: sanity gate skipped set_rate (boot clocks out of range)\n");
-	}
-
-	/* Exynos 9611 ACPM TMU (channel 7) */
-	tb = m21_tmu_read_c(priv, TMU_TZ_BIG);
-	if (tb < 10 || tb > 120) {
-		if (acpm->ops->tmu.init)
-			acpm->ops->tmu.init(acpm, EXYNOS9611_TMU_CHAN);
-		tb = m21_tmu_read_c(priv, TMU_TZ_BIG);
-	}
-	tl = m21_tmu_read_c(priv, TMU_TZ_LITTLE);
-	tg = m21_tmu_read_c(priv, TMU_TZ_G3D);
-	dev_info(dev, "m21_tmu (ch7): BIG=%dC LITTLE=%dC G3D=%dC\n", tb, tl, tg);
-	if (tb >= 10 && tb <= 120) {
-		priv->tmu_ready = true;
-		if (priv->dvfs_ready)
-			schedule_delayed_work(&priv->thermal_work, msecs_to_jiffies(2000));
-	}
-
-	ret = devm_device_add_group(dev, &m21_dvfs_group);
-	if (ret)
-		dev_warn(dev, "m21_dvfs: sysfs group err=%d\n", ret);
-
+	device_create_file(dev, &dev_attr_perf_status);
 	return 0;
 }
 
 static void m21_s2mpu09_remove(struct platform_device *pdev)
 {
-	struct m21_acpm_priv *priv = platform_get_drvdata(pdev);
+	struct m21_acpm_priv *p = platform_get_drvdata(pdev);
 
-	if (priv)
-		cancel_delayed_work_sync(&priv->thermal_work);
+	if (p->tmu_base)
+		cancel_delayed_work_sync(&p->thermal_work);
+	device_remove_file(&pdev->dev, &dev_attr_perf_status);
 }
 
 static const struct of_device_id m21_s2mpu09_of_match[] = {
@@ -319,14 +301,12 @@ static const struct of_device_id m21_s2mpu09_of_match[] = {
 MODULE_DEVICE_TABLE(of, m21_s2mpu09_of_match);
 
 static struct platform_driver m21_s2mpu09_driver = {
+	.probe  = m21_s2mpu09_probe,
+	.remove = m21_s2mpu09_remove,
 	.driver = {
 		.name = "m21-s2mpu09-usb",
 		.of_match_table = m21_s2mpu09_of_match,
 	},
-	.probe = m21_s2mpu09_probe,
-	.remove = m21_s2mpu09_remove,
 };
 module_platform_driver(m21_s2mpu09_driver);
-
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Galaxy M21 ACPM S2MPU09 PMIC + Exynos 9611 DVFS Max Turbo + TMU Thermal Guard");
