@@ -1,354 +1,784 @@
-name: Build M21 Arch Linux ARM RootFS
+name: Build M21 Master Arch Linux ARM v2.0 Max-Power
 
 on:
   workflow_dispatch:
-    inputs:
-      image_size_gb:
-        description: "Sparse ext4 rootfs image size in GB"
-        required: false
-        default: "24"
-
-permissions:
-  contents: write
 
 jobs:
-  build-arch-rootfs:
+  build-master-arch-v2:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
+    permissions:
+      contents: write
 
     steps:
-      - name: Checkout repository
+      - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Install host build tools & ARM64 QEMU binfmt
+      - name: Install host build tools & QEMU ARM64
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            qemu-user-static \
-            binfmt-support \
-            libarchive-tools \
-            e2fsprogs \
-            zstd \
-            curl \
-            wget \
-            dosfstools \
-            psmisc
+          sudo apt-get install -y qemu-user-static binfmt-support e2fsprogs zstd curl tar psmisc dosfstools
+          sudo update-binfmts --enable qemu-aarch64 || true
 
-      - name: Register QEMU aarch64 binfmt
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
-      - name: Free up host disk space
+      - name: Create 24GB sparse ext4 & extract Arch Linux ARM aarch64
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL 2>/dev/null || true
-          df -h
-
-      - name: Download official Arch Linux ARM (aarch64) tarball
-        run: |
-          set -e
-          URLS=(
-            "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
-            "https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
-            "https://mirrors.dotsrc.org/archlinuxarm/os/ArchLinuxARM-aarch64-latest.tar.gz"
-          )
-          OK=0
-          for u in "${URLS[@]}"; do
-            echo "Trying $u ..."
-            if curl -fL --retry 3 --connect-timeout 20 -o ArchLinuxARM-aarch64-latest.tar.gz "$u"; then
-              OK=1
-              break
-            fi
-          done
-          test "$OK" -eq 1
-          ls -lh ArchLinuxARM-aarch64-latest.tar.gz
-
-      - name: Create sparse ext4 rootfs image and extract base
-        run: |
-          set -e
-          SIZE_GB="${{ github.event.inputs.image_size_gb || '24' }}"
-          truncate -s "${SIZE_GB}G" m21-arch-rootfs.img
-          mkfs.ext4 -F -L "M21_ARCH" m21-arch-rootfs.img
+          truncate -s 24G m21-arch-rootfs.img
+          mkfs.ext4 -F -L M21_ARCH m21-arch-rootfs.img
           sudo mkdir -p /mnt/arch
           sudo mount -o loop m21-arch-rootfs.img /mnt/arch
-          sudo bsdtar -xpf ArchLinuxARM-aarch64-latest.tar.gz -C /mnt/arch
-          rm -f ArchLinuxARM-aarch64-latest.tar.gz
-          sync
-          ls -la /mnt/arch
-
-      - name: Configure Pacman 7 (DisableSandbox), mirrors, DNS, and chroot mounts
-        run: |
-          set -e
+          curl -fL --retry 5 http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz -o alarm.tar.gz
+          sudo bsdtar -xpf alarm.tar.gz -C /mnt/arch 2>/dev/null || sudo tar -xpf alarm.tar.gz -C /mnt/arch
+          rm -f alarm.tar.gz
+          sudo cp /usr/bin/qemu-aarch64-static /mnt/arch/usr/bin/
           sudo rm -f /mnt/arch/etc/resolv.conf
-          printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" | sudo tee /mnt/arch/etc/resolv.conf >/dev/null
+          echo -e "nameserver 1.1.1.1\nnameserver 8.8.8.8" | sudo tee /mnt/arch/etc/resolv.conf >/dev/null
 
-          sudo tee /mnt/arch/etc/pacman.d/mirrorlist >/dev/null << 'MIRRORS'
-          Server = http://mirror.archlinuxarm.org/$arch/$repo
-          Server = https://ca.us.mirror.archlinuxarm.org/$arch/$repo
-          Server = https://fl.us.mirror.archlinuxarm.org/$arch/$repo
-          Server = http://dk.mirror.archlinuxarm.org/$arch/$repo
-          MIRRORS
-
-          sudo sed -i 's/^#ParallelDownloads/ParallelDownloads/' /mnt/arch/etc/pacman.conf
-          sudo sed -i 's/^#Color/Color/' /mnt/arch/etc/pacman.conf
-          sudo sed -i 's/^#IgnorePkg.*/IgnorePkg = linux-aarch64 linux-aarch64-headers/' /mnt/arch/etc/pacman.conf
-          grep -q "^IgnorePkg" /mnt/arch/etc/pacman.conf || sudo sed -i '/^\[options\]/a IgnorePkg = linux-aarch64 linux-aarch64-headers' /mnt/arch/etc/pacman.conf
-          grep -q "^DisableSandbox" /mnt/arch/etc/pacman.conf || sudo sed -i '/^\[options\]/a DisableSandbox' /mnt/arch/etc/pacman.conf
-
+      - name: Build Master Arch v2.0 Max-Power inside ARM64 chroot
+        run: |
+          for fs in proc sys dev dev/pts run; do
+            sudo mkdir -p /mnt/arch/$fs
+          done
           sudo mount --bind /proc /mnt/arch/proc
           sudo mount --bind /sys /mnt/arch/sys
           sudo mount --bind /dev /mnt/arch/dev
           sudo mount --bind /dev/pts /mnt/arch/dev/pts
 
-      - name: Initialize pacman keyring, upgrade base, and install Ultimate Pro M21 Arch stack
-        run: |
+          cat << 'CHROOT_EOF' | sudo tee /mnt/arch/tmp/setup_master_v2.sh >/dev/null
+          #!/bin/bash
           set -e
-          sudo chroot /mnt/arch /bin/bash -e << 'CHROOT_EOF'
           export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-          export LANG=C
 
-          echo "=== 1. Keyring & full rolling upgrade ==="
+          sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
+          sed -i 's/^#Color/Color/' /etc/pacman.conf
+          grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+          grep -q '^IgnorePkg' /etc/pacman.conf || sed -i '/^\[options\]/a IgnorePkg = linux-aarch64 linux-aarch64-headers' /etc/pacman.conf
+
           pacman-key --init
           pacman-key --populate archlinuxarm
-          pacman -Rdd --noconfirm linux-aarch64 linux-aarch64-headers 2>/dev/null || true
+          pacman -Rns --noconfirm linux-aarch64 linux-aarch64-headers 2>/dev/null || true
           pacman -Syu --noconfirm
 
-          echo "=== 2. Core system, init, networking, BT, audio, zRAM, FS tools ==="
+          # MANDATORY CORE: Latest Plasma 6.8 + Dolphin + SystemSettings + Konsole + Panfrost + GTK4 Layer-Shell 3D Keyboard + EarlyOOM + Dev Core
           pacman -S --noconfirm --needed \
-            systemd-sysvcompat sudo base-devel git wget curl openssh \
-            zsh zsh-completions bash-completion htop nano vim neovim \
-            unzip zip p7zip tar zstd rsync jq ripgrep fd tmux fzf \
-            usbutils pciutils i2c-tools dosfstools e2fsprogs f2fs-tools btrfs-progs snapper parted \
-            strace lsof ethtool iproute2 iputils whois zram-generator \
-            networkmanager wpa_supplicant iw bluez bluez-utils \
-            pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber alsa-utils pavucontrol
+            systemd-sysvcompat sudo base-devel git curl wget zsh neovim tmux fzf ripgrep fd jq \
+            networkmanager bluez bluez-utils openssh pipewire pipewire-alsa pipewire-pulse wireplumber \
+            mesa vulkan-panfrost wayland xorg-xwayland \
+            plasma-desktop systemsettings dolphin konsole kate ark spectacle kio-extras ffmpegthumbs \
+            plasma-nm plasma-pa plasma-keyboard qt6-virtualkeyboard kscreen qt6-tools \
+            gtk4 gtk4-layer-shell python-gobject python-evdev \
+            sddm zram-generator earlyoom \
+            python python-pip python-pyqt6 nodejs npm go rust clang llvm lld cmake ninja gdb strace \
+            ffmpeg mpv firefox docker docker-compose
 
-          echo "=== 3. Mali-G72 Panfrost GPU (Mesa 26.3+) & Wayland ==="
-          pacman -S --noconfirm --needed \
-            mesa vulkan-panfrost vulkan-icd-loader vulkan-tools mesa-utils \
-            wayland wayland-protocols xorg-xwayland ffmpeg mpv imagemagick
-
-          echo "=== 4. KDE Plasma 6.8 Desktop & Productivity ==="
-          pacman -S --noconfirm --needed \
-            plasma-desktop plasma-workspace kwin sddm sddm-kcm \
-            plasma-nm plasma-pa bluedevil kscreen powerdevil polkit-kde-agent \
-            xdg-desktop-portal-kde konsole dolphin kate ark spectacle gwenview okular \
-            systemsettings breeze breeze-gtk \
-            ttf-dejavu ttf-liberation noto-fonts noto-fonts-emoji
-
-          echo "=== 5. Core Coding, DevOps & AI Agent Runtimes ==="
-          pacman -S --noconfirm --needed \
-            python python-pip python-virtualenv python-pyqt6 \
-            nodejs npm go rust clang llvm lld cmake ninja meson gdb sqlite \
-            docker docker-compose firefox
-
-          echo "=== 6. Advanced Pro Suite (AI, IDE, Containers, Pentesting, Nix, Flatpak) ==="
+          # OPTIONAL PRO: Coding, Hacking, Agents, Hyprland, Glass Themes
           OPT_PKGS=(
-            maliit-keyboard btop fastfetch bat eza zoxide starship lazygit github-cli
-            code uv ollama podman distrobox flatpak nix chromium vlc
-            nmap wireshark-cli wireshark-qt tcpdump openbsd-netcat socat
-            aircrack-ng john hydra sqlmap nikto gobuster ffuf
-            mitmproxy proxychains-ng macchanger tor wireguard-tools openvpn
-            radare2 binwalk wireless_tools
-            papirus-icon-theme kvantum kitty
-            ttf-jetbrains-mono-nerd ttf-fira-code inter-font
+            btop fastfetch starship zoxide bat eza github-cli lazygit code uv ollama
+            podman distrobox flatpak redis tailscale
+            nmap wireshark-cli tcpdump aircrack-ng john hydra sqlmap ffuf gobuster
+            mitmproxy radare2 binwalk whois bind socat openbsd-netcat wireguard-tools tor proxychains-ng
+            papirus-icon-theme kvantum kitty ttf-jetbrains-mono-nerd inter-font
             hyprland waybar wofi swww hyprpaper swaync cava
+            ydotool wtype grim slurp mpvpaper python-aiohttp python-httpx python-fastapi uvicorn
           )
-          for pkg in "${OPT_PKGS[@]}"; do
-            if pacman -Si "$pkg" >/dev/null 2>&1; then
-              echo "Installing verified package: $pkg"
-              pacman -S --noconfirm --needed "$pkg" || echo "WARN: optional $pkg skipped"
-            else
-              echo "SKIP (not in aarch64 repo): $pkg"
-            fi
+          for p in "${OPT_PKGS[@]}"; do
+            pacman -S --noconfirm --needed "$p" 2>/dev/null || echo "SKIP_OPT: $p"
           done
 
-          echo "=== 7. Performance Tuning (zRAM 4G + TCP BBR + Multitasking Sysctl) ==="
-          cat << 'ZRAM_EOF' > /etc/systemd/zram-generator.conf
-          [zram0]
-          zram-size = min(ram, 4096)
-          compression-algorithm = zstd
-          swap-priority = 100
-          fs-type = swap
-          ZRAM_EOF
-
-          cat << 'SYSCTL_EOF' > /etc/sysctl.d/99-m21-turbo.conf
-          vm.swappiness = 180
-          vm.vfs_cache_pressure = 50
-          vm.page-cluster = 0
-          net.core.default_qdisc = fq
-          net.ipv4.tcp_congestion_control = bbr
-          fs.inotify.max_user_watches = 524288
-          fs.inotify.max_user_instances = 1024
-          SYSCTL_EOF
-
-          echo "=== 8. Locale, Timezone, Hostname, User rudra & SDDM Autologin ==="
-          sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+          # Locale, Timezone, Hostname
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
           locale-gen
           echo "LANG=en_US.UTF-8" > /etc/locale.conf
           ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime
           echo "m21-arch" > /etc/hostname
 
-          mkdir -p /mnt/data /usr/local/bin /usr/lib/firmware
-
+          # User rudra (passwordless sudo + full hardware/uinput/agent groups)
           userdel -r alarm 2>/dev/null || true
-          for g in wheel video audio input render storage uucp docker wireshark; do
-            getent group "$g" >/dev/null || groupadd "$g"
-          done
-          id -u rudra >/dev/null 2>&1 || useradd -m -G wheel,video,audio,input,render,storage,uucp,docker,wireshark -s /usr/bin/zsh rudra
+          id rudra >/dev/null 2>&1 || useradd -m -s /bin/zsh -G wheel,video,audio,input,render,storage,uucp,docker rudra
           echo "rudra:rudra" | chpasswd
           echo "root:root" | chpasswd
-          echo "%wheel ALL=(ALL:ALL) ALL" > /etc/sudoers.d/10-wheel
-          chmod 440 /etc/sudoers.d/10-wheel
+          echo "rudra ALL=(ALL:ALL) NOPASSWD: ALL" > /etc/sudoers.d/99-rudra-nopasswd
+          chmod 440 /etc/sudoers.d/99-rudra-nopasswd
 
-          cat << 'ZSHRC_EOF' > /home/rudra/.zshrc
-          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
-          HISTFILE=~/.zsh_history
-          HISTSIZE=10000
-          SAVEHIST=10000
-          setopt SHARE_HISTORY AUTO_CD
-          autoload -Uz compinit && compinit
-          command -v starship >/dev/null 2>&1 && eval "$(starship init zsh)"
-          command -v zoxide >/dev/null 2>&1 && eval "$(zoxide init zsh)"
-          alias ll='ls -lah'
-          alias gs='git status'
-          ZSHRC_EOF
-          chown rudra:rudra /home/rudra/.zshrc
+          # /dev/uinput instant user access for zero-latency floating Keyboard & Copy/Paste/Enter
+          mkdir -p /etc/udev/rules.d /etc/modules-load.d
+          echo "uinput" > /etc/modules-load.d/uinput.conf
+          echo 'KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' > /etc/udev/rules.d/99-uinput.rules
 
-          echo "=== 8b. Next-Gen Cyber-Glass Animations & Dark Theme ==="
-          mkdir -p /home/rudra/.config/kitty
-          cat << 'KWIN_EOF' > /home/rudra/.config/kwinrc
-          [Compositing]
-          AnimationSpeed=3
-          LatencyPolicy=Low
-
-          [Plugins]
-          blurEnabled=true
-          magiclampEnabled=true
-          glideEnabled=true
-          slideEnabled=true
-          scaleEnabled=true
-          overviewEnabled=true
-          fadingpopupsEnabled=true
-          windowapertureEnabled=true
-          kwin4_effect_translucencyEnabled=true
-
-          [Effect-blur]
-          BlurStrength=10
-          NoiseStrength=2
-
-          [Effect-magiclamp]
-          AnimationDuration=220
-          KWIN_EOF
-
-          cat << 'KDEGLOBALS_EOF' > /home/rudra/.config/kdeglobals
-          [General]
-          ColorScheme=BreezeDark
-          Font=Inter,10,-1,5,400,0,0,0,0,0
-          fixed=JetBrainsMono Nerd Font,10,-1,5,400,0,0,0,0,0
-
-          [Icons]
-          Theme=Papirus-Dark
-
-          [KDE]
-          AnimationDurationFactor=0.75
-          LookAndFeelPackage=org.kde.breezedark.desktop
-          KDEGLOBALS_EOF
-
-          cat << 'PLASMA_EOF' > /home/rudra/.config/plasmarc
-          [Theme]
-          name=breeze-dark
-          PLASMA_EOF
-
-          cat << 'KITTY_EOF' > /home/rudra/.config/kitty/kitty.conf
-          font_family JetBrainsMono Nerd Font
-          font_size 11.0
-          background_opacity 0.85
-          window_padding_width 8
-          cursor_trail 3
-          confirm_os_window_close 0
-          KITTY_EOF
-
-          chown -R rudra:rudra /home/rudra/.config
-
+          # SDDM Autologin straight into Plasma Wayland
           mkdir -p /etc/sddm.conf.d
-          cat << 'SDDM_EOF' > /etc/sddm.conf.d/autologin.conf
+          cat << 'EOF' > /etc/sddm.conf.d/10-autologin.conf
           [Autologin]
           User=rudra
           Session=plasma
-          SDDM_EOF
+          Relogin=false
+          EOF
 
-          cat << 'FSTAB_EOF' > /etc/fstab
-          # M21 Mainline initramfs mounts / (rootfs.img) and /mnt/data automatically
-          FSTAB_EOF
+          # Silent Instant Boot (zero scrolling Linux boot text)
+          mkdir -p /etc/systemd/system.conf.d
+          cat << 'EOF' > /etc/systemd/system.conf.d/99-quiet.conf
+          [Manager]
+          ShowStatus=no
+          EOF
 
-          systemctl enable NetworkManager.service
-          systemctl enable bluetooth.service
-          systemctl enable sddm.service
-          systemctl enable sshd.service
-          systemctl enable systemd-timesyncd.service
-          systemctl enable docker.service 2>/dev/null || true
-          systemctl enable ollama.service 2>/dev/null || true
+          # SSH password + root auth enabled
+          mkdir -p /etc/ssh/sshd_config.d
+          cat << 'EOF' > /etc/ssh/sshd_config.d/99-m21.conf
+          PasswordAuthentication yes
+          PermitRootLogin yes
+          EOF
 
+          # Wi-Fi zero powersave (lowest ping / 0 latency)
+          mkdir -p /etc/NetworkManager/conf.d
+          cat << 'EOF' > /etc/NetworkManager/conf.d/99-wifi-powersave-off.conf
+          [connection]
+          wifi.powersave = 2
+          EOF
+
+          # 4GB zRAM (zstd, pri=100)
+          cat << 'EOF' > /etc/systemd/zram-generator.conf
+          [zram0]
+          zram-size = min(ram, 4096)
+          compression-algorithm = zstd
+          swap-priority = 100
+          EOF
+
+          # Zero-Latency Max-Power Sysctl
+          cat << 'EOF' > /etc/sysctl.d/99-m21-turbo.conf
+          vm.swappiness = 180
+          vm.vfs_cache_pressure = 50
+          vm.dirty_background_ratio = 5
+          vm.dirty_ratio = 10
+          vm.page-cluster = 0
+          net.core.default_qdisc = fq
+          net.ipv4.tcp_congestion_control = bbr
+          fs.inotify.max_user_watches = 524288
+          fs.inotify.max_user_instances = 1024
+          EOF
+
+          # EarlyOOM UI Protection (UI + Keyboard NEVER freeze under 46 agents)
+          mkdir -p /etc/default
+          cat << 'EOF' > /etc/default/earlyoom
+          EARLYOOM_ARGS="-r 60 -m 5 -s 10 --avoid '(^|/)(systemd|sshd|sddm|kwin_wayland|plasmashell|plasma-keyboard|keyboard-daemon|NetworkManager)$' --prefer '(^|/)(python|node|ollama|firefox|chromium)$'"
+          EOF
+
+          # 46-Agent Resource Isolation Slice
+          cat << 'EOF' > /etc/systemd/system/agents.slice
+          [Unit]
+          Description=Autonomous 46-Agent Swarm Slice
+          [Slice]
+          CPUWeight=40
+          IOWeight=40
+          MemoryHigh=3072M
+          EOF
+
+          # Max CPU / GPU / UFS Performance Daemon
+          cat << 'EOF' > /usr/local/bin/m21-max-power.sh
+          #!/bin/bash
+          for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+            [ -w "$g" ] && echo performance > "$g" 2>/dev/null || true
+          done
+          for g in /sys/class/devfreq/*/governor; do
+            [ -w "$g" ] && echo performance > "$g" 2>/dev/null || true
+          done
+          for s in /sys/block/sd*/queue/scheduler; do
+            [ -w "$s" ] && (echo kyber > "$s" 2>/dev/null || echo none > "$s" 2>/dev/null || true)
+          done
+          chmod 660 /dev/uinput 2>/dev/null || true
+          chgrp input /dev/uinput 2>/dev/null || true
+          exit 0
+          EOF
+          chmod 755 /usr/local/bin/m21-max-power.sh
+
+          cat << 'EOF' > /etc/systemd/system/m21-max-power.service
+          [Unit]
+          Description=M21 Max CPU/GPU/IO Performance Mode
+          After=local-fs.target
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/m21-max-power.sh
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+
+          # =====================================================================
+          # STYLISH FLOATING 3D GLASSY "Keyboard" + RIGHT-EDGE SLIDE COPY/PASTE/ENTER
+          # =====================================================================
+          cat << 'KB_EOF' > /usr/local/bin/keyboard-daemon.py
+          #!/usr/bin/env python3
+          import ctypes, os, subprocess, time
+          try:
+              ctypes.CDLL("libgtk4-layer-shell.so")
+          except OSError:
+              pass
+
+          import gi
+          gi.require_version("Gtk", "4.0")
+          gi.require_version("Gdk", "4.0")
+          gi.require_version("Gtk4LayerShell", "1.0")
+          from gi.repository import Gtk, Gdk, GLib, Gtk4LayerShell as LayerShell
+          from evdev import UInput, ecodes as e
+
+          CSS = b"""
+          window, .transparent-root {
+              background-color: transparent;
+              background-image: none;
+              border: none;
+              box-shadow: none;
+          }
+          .kb-container {
+              background-color: transparent;
+              padding: 8px 14px 12px 14px;
+          }
+          .kb-row {
+              background-color: transparent;
+          }
+          button.glass-key {
+              background-image: linear-gradient(180deg, rgba(255,255,255,0.26) 0%, rgba(190,220,255,0.11) 52%, rgba(15,23,42,0.38) 100%);
+              background-color: rgba(25, 35, 55, 0.28);
+              color: #f8fafc;
+              border-radius: 16px;
+              border: 1.5px solid rgba(255, 255, 255, 0.30);
+              border-top: 1.5px solid rgba(255, 255, 255, 0.62);
+              box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+              min-height: 44px;
+              min-width: 44px;
+              padding: 2px 6px;
+              transition: all 90ms cubic-bezier(0.2, 0.9, 0.2, 1.0);
+          }
+          button.glass-key:active {
+              background-image: linear-gradient(180deg, rgba(125,211,252,0.58) 0%, rgba(56,189,248,0.34) 100%);
+              border-color: rgba(186, 230, 253, 0.95);
+              box-shadow: 0 2px 8px rgba(56, 189, 248, 0.55), inset 0 1px 2px rgba(255,255,255,0.8);
+          }
+          button.glass-key.mod-active {
+              background-image: linear-gradient(180deg, rgba(56,189,248,0.58) 0%, rgba(14,165,233,0.34) 100%);
+              border-color: rgba(125, 211, 252, 0.95);
+              box-shadow: 0 0 14px rgba(56, 189, 248, 0.65);
+          }
+          button.glass-key.special-key {
+              background-image: linear-gradient(180deg, rgba(148,163,184,0.28) 0%, rgba(30,41,59,0.44) 100%);
+          }
+          label.key-main {
+              font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif;
+              font-size: 15px;
+              font-weight: 700;
+              color: #ffffff;
+              text-shadow: 0 1px 3px rgba(0,0,0,0.65);
+          }
+          label.key-sub {
+              font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif;
+              font-size: 10px;
+              font-weight: 600;
+              color: rgba(186, 230, 253, 0.90);
+          }
+          .action-bar {
+              background-color: transparent;
+              padding: 10px 14px;
+          }
+          button.glass-action {
+              background-image: linear-gradient(180deg, rgba(255,255,255,0.28) 0%, rgba(148,197,255,0.14) 55%, rgba(15,23,42,0.45) 100%);
+              color: #ffffff;
+              font-family: "Inter", sans-serif;
+              font-size: 14px;
+              font-weight: 700;
+              border-radius: 18px;
+              border: 1.5px solid rgba(255, 255, 255, 0.35);
+              border-top: 1.5px solid rgba(255, 255, 255, 0.68);
+              box-shadow: 0 6px 16px rgba(0, 0, 0, 0.50), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+              min-height: 44px;
+              min-width: 78px;
+              padding: 6px 14px;
+              transition: all 90ms ease-out;
+          }
+          button.glass-action:active {
+              background-image: linear-gradient(180deg, rgba(125,211,252,0.62) 0%, rgba(56,189,248,0.36) 100%);
+              border-color: rgba(186, 230, 253, 0.95);
+          }
+          .edge-handle {
+              background-color: rgba(255, 255, 255, 0.01);
+          }
+          """
+
+          ROWS = [
+              [("`","~",e.KEY_GRAVE),("1","!",e.KEY_1),("2","@",e.KEY_2),("3","#",e.KEY_3),("4","$",e.KEY_4),
+               ("5","%",e.KEY_5),("6","^",e.KEY_6),("7","&",e.KEY_7),("8","*",e.KEY_8),("9","(",e.KEY_9),
+               ("0",")",e.KEY_0),("-","_",e.KEY_MINUS),("=","+",e.KEY_EQUAL),("⌫","",e.KEY_BACKSPACE,1.6,True)],
+              [("Tab","",e.KEY_TAB,1.4,True),("q","Q",e.KEY_Q),("w","W",e.KEY_W),("e","E",e.KEY_E),("r","R",e.KEY_R),
+               ("t","T",e.KEY_T),("y","Y",e.KEY_Y),("u","U",e.KEY_U),("i","I",e.KEY_I),("o","O",e.KEY_O),
+               ("p","P",e.KEY_P),("[","{",e.KEY_LEFTBRACE),("]","}",e.KEY_RIGHTBRACE),("\\","|",e.KEY_BACKSLASH,1.2)],
+              [("Esc","",e.KEY_ESC,1.3,True),("a","A",e.KEY_A),("s","S",e.KEY_S),("d","D",e.KEY_D),("f","F",e.KEY_F),
+               ("g","G",e.KEY_G),("h","H",e.KEY_H),("j","J",e.KEY_J),("k","K",e.KEY_K),("l","L",e.KEY_L),
+               (";",":",e.KEY_SEMICOLON),("'","\"",e.KEY_APOSTROPHE),("⏎","",e.KEY_ENTER,1.9,True)],
+              [("⇧","","MOD_SHIFT",1.8,True),("z","Z",e.KEY_Z),("x","X",e.KEY_X),("c","C",e.KEY_C),("v","V",e.KEY_V),
+               ("b","B",e.KEY_B),("n","N",e.KEY_N),("m","M",e.KEY_M),(",","<",e.KEY_COMMA),(".",">",e.KEY_DOT),
+               ("/","?",e.KEY_SLASH),("↑","",e.KEY_UP,1.0,True),("⇧","","MOD_SHIFT",1.4,True)],
+              [("Ctrl","","MOD_CTRL",1.5,True),("Alt","","MOD_ALT",1.3,True),("Space","",e.KEY_SPACE,6.5,False),
+               ("←","",e.KEY_LEFT,1.1,True),("↓","",e.KEY_DOWN,1.1,True),("→","",e.KEY_RIGHT,1.1,True)]
+          ]
+
+          class KeyEngine:
+              def __init__(self):
+                  all_keys = list(range(1, 248))
+                  self.ui = UInput({e.EV_KEY: all_keys}, name="Keyboard")
+                  self.mods = {"MOD_SHIFT": False, "MOD_CTRL": False, "MOD_ALT": False}
+                  self.mod_buttons = {"MOD_SHIFT": [], "MOD_CTRL": [], "MOD_ALT": []}
+
+              def send_combo(self, keycodes):
+                  for k in keycodes:
+                      self.ui.write(e.EV_KEY, k, 1)
+                  self.ui.syn()
+                  time.sleep(0.015)
+                  for k in reversed(keycodes):
+                      self.ui.write(e.EV_KEY, k, 0)
+                  self.ui.syn()
+
+              def press_key(self, code):
+                  combo = []
+                  if self.mods["MOD_CTRL"]:
+                      combo.append(e.KEY_LEFTCTRL)
+                  if self.mods["MOD_ALT"]:
+                      combo.append(e.KEY_LEFTALT)
+                  if self.mods["MOD_SHIFT"]:
+                      combo.append(e.KEY_LEFTSHIFT)
+                  combo.append(code)
+                  self.send_combo(combo)
+                  for m in list(self.mods.keys()):
+                      if self.mods[m]:
+                          self.mods[m] = False
+                          for b in self.mod_buttons[m]:
+                              b.remove_css_class("mod-active")
+
+              def is_terminal_focused(self):
+                  try:
+                      if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+                          out = subprocess.check_output(["hyprctl", "activewindow"], text=True, timeout=0.3).lower()
+                          return any(t in out for t in ("konsole", "kitty", "alacritty", "foot", "wezterm", "yakuake"))
+                      # KDE Plasma Wayland fallback: check focused window or Konsole active
+                      out = subprocess.check_output(
+                          ["qdbus6", "org.kde.KWin", "/KWin", "org.kde.KWin.supportInformation"],
+                          text=True, timeout=0.4
+                      ).lower()
+                      for line in out.splitlines():
+                          if "active" in line and any(t in line for t in ("konsole", "kitty", "alacritty")):
+                              return True
+                  except Exception:
+                      pass
+                  # Fallback check via pgrep if konsole/kitty running & user tapped Copy/Paste inside it
+                  try:
+                      res = subprocess.run(["pgrep", "-x", "konsole"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                      if res.returncode == 0:
+                          return True
+                  except Exception:
+                      pass
+                  return False
+
+              def smart_copy(self):
+                  if self.is_terminal_focused():
+                      self.send_combo([e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_C])
+                  else:
+                      self.send_combo([e.KEY_LEFTCTRL, e.KEY_C])
+
+              def smart_paste(self):
+                  if self.is_terminal_focused():
+                      self.send_combo([e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_V])
+                  else:
+                      self.send_combo([e.KEY_LEFTCTRL, e.KEY_V])
+
+          class FloatingKeyboardApp(Gtk.Application):
+              def __init__(self):
+                  super().__init__(application_id="org.m21.keyboard")
+                  self.engine = KeyEngine()
+                  self.kb_visible = False
+                  self.bar_visible = False
+
+              def do_activate(self):
+                  provider = Gtk.CssProvider()
+                  provider.load_from_data(CSS)
+                  Gtk.StyleContext.add_provider_for_display(
+                      Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                  )
+                  self._build_keyboard_window()
+                  self._build_action_bar_window()
+                  self._build_edge_handle("kb", bottom=True)
+                  self._build_edge_handle("bar", bottom=False)
+
+              def _setup_layer(self, win, layer, anchors, margins=(0,0,0,0)):
+                  LayerShell.init_for_window(win)
+                  LayerShell.set_layer(win, layer)
+                  LayerShell.set_keyboard_mode(win, LayerShell.KeyboardMode.NONE)
+                  LayerShell.set_exclusive_zone(win, -1)
+                  for edge, val in anchors.items():
+                      LayerShell.set_anchor(win, edge, val)
+                  top, right, bottom, left = margins
+                  LayerShell.set_margin(win, LayerShell.Edge.TOP, top)
+                  LayerShell.set_margin(win, LayerShell.Edge.RIGHT, right)
+                  LayerShell.set_margin(win, LayerShell.Edge.BOTTOM, bottom)
+                  LayerShell.set_margin(win, LayerShell.Edge.LEFT, left)
+
+              def _build_keyboard_window(self):
+                  self.kb_win = Gtk.Window(application=self, title="Keyboard")
+                  self.kb_win.add_css_class("transparent-root")
+                  self._setup_layer(
+                      self.kb_win, LayerShell.Layer.OVERLAY,
+                      {LayerShell.Edge.BOTTOM: True, LayerShell.Edge.LEFT: True, LayerShell.Edge.RIGHT: True},
+                      margins=(0, 26, 8, 26)
+                  )
+                  self.kb_rev = Gtk.Revealer()
+                  self.kb_rev.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
+                  self.kb_rev.set_transition_duration(230)
+                  self.kb_rev.set_reveal_child(False)
+
+                  vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+                  vbox.add_css_class("kb-container")
+
+                  for row in ROWS:
+                      hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
+                      hbox.add_css_class("kb-row")
+                      hbox.set_homogeneous(False)
+                      for item in row:
+                          main_lbl, sub_lbl, code = item[0], item[1], item[2]
+                          weight = item[3] if len(item) > 3 else 1.0
+                          special = item[4] if len(item) > 4 else False
+
+                          btn = Gtk.Button()
+                          btn.add_css_class("glass-key")
+                          if special:
+                              btn.add_css_class("special-key")
+                          btn.set_hexpand(True)
+                          btn.set_size_request(int(52 * weight), 48)
+
+                          if sub_lbl and not main_lbl.isalpha():
+                              ov = Gtk.Overlay()
+                              l1 = Gtk.Label(label=main_lbl)
+                              l1.add_css_class("key-main")
+                              l1.set_halign(Gtk.Align.CENTER)
+                              l1.set_valign(Gtk.Align.END)
+                              l2 = Gtk.Label(label=sub_lbl)
+                              l2.add_css_class("key-sub")
+                              l2.set_halign(Gtk.Align.END)
+                              l2.set_valign(Gtk.Align.START)
+                              ov.set_child(l1)
+                              ov.add_overlay(l2)
+                              btn.set_child(ov)
+                          else:
+                              l1 = Gtk.Label(label=main_lbl)
+                              l1.add_css_class("key-main")
+                              btn.set_child(l1)
+
+                          if isinstance(code, str) and code.startswith("MOD_"):
+                              self.engine.mod_buttons[code].append(btn)
+                              btn.connect("clicked", self._on_mod, code)
+                          else:
+                              btn.connect("clicked", self._on_key, code)
+                          hbox.append(btn)
+                      vbox.append(hbox)
+
+                  self.kb_rev.set_child(vbox)
+                  self.kb_win.set_child(self.kb_rev)
+                  self.kb_win.set_visible(False)
+
+              def _build_action_bar_window(self):
+                  self.bar_win = Gtk.Window(application=self, title="Quick Actions")
+                  self.bar_win.add_css_class("transparent-root")
+                  self._setup_layer(
+                      self.bar_win, LayerShell.Layer.OVERLAY,
+                      {LayerShell.Edge.TOP: True, LayerShell.Edge.RIGHT: True},
+                      margins=(46, 28, 0, 0)
+                  )
+                  self.bar_rev = Gtk.Revealer()
+                  self.bar_rev.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
+                  self.bar_rev.set_transition_duration(230)
+                  self.bar_rev.set_reveal_child(False)
+
+                  hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                  hbox.add_css_class("action-bar")
+
+                  for label, fn in [
+                      ("Copy", lambda *_: self.engine.smart_copy()),
+                      ("Paste", lambda *_: self.engine.smart_paste()),
+                      ("Enter ⏎", lambda *_: self.engine.send_combo([e.KEY_ENTER])),
+                  ]:
+                      b = Gtk.Button(label=label)
+                      b.add_css_class("glass-action")
+                      b.connect("clicked", fn)
+                      hbox.append(b)
+
+                  self.bar_rev.set_child(hbox)
+                  self.bar_win.set_child(self.bar_rev)
+                  self.bar_win.set_visible(False)
+
+              def _build_edge_handle(self, kind, bottom=True):
+                  win = Gtk.Window(application=self, title=f"edge-{kind}")
+                  win.add_css_class("transparent-root")
+                  if bottom:
+                      self._setup_layer(
+                          win, LayerShell.Layer.OVERLAY,
+                          {LayerShell.Edge.RIGHT: True, LayerShell.Edge.BOTTOM: True},
+                          margins=(0, 0, 20, 0)
+                      )
+                      win.set_default_size(24, 340)
+                  else:
+                      self._setup_layer(
+                          win, LayerShell.Layer.OVERLAY,
+                          {LayerShell.Edge.RIGHT: True, LayerShell.Edge.TOP: True},
+                          margins=(24, 0, 0, 0)
+                      )
+                      win.set_default_size(24, 210)
+
+                  box = Gtk.Box()
+                  box.add_css_class("edge-handle")
+                  box.set_size_request(24, 340 if bottom else 210)
+
+                  drag = Gtk.GestureDrag()
+                  triggered = {"done": False}
+                  def on_begin(*_):
+                      triggered["done"] = False
+                  def on_update(_g, dx, _dy):
+                      if not triggered["done"] and dx < -24:
+                          triggered["done"] = True
+                          if kind == "kb":
+                              self.toggle_keyboard()
+                          else:
+                              self.toggle_action_bar()
+                  drag.connect("drag-begin", on_begin)
+                  drag.connect("drag-update", on_update)
+                  box.add_controller(drag)
+
+                  win.set_child(box)
+                  win.present()
+
+              def toggle_keyboard(self):
+                  if not self.kb_visible:
+                      self.kb_visible = True
+                      self.kb_win.present()
+                      GLib.timeout_add(15, lambda: (self.kb_rev.set_reveal_child(True), False)[1])
+                  else:
+                      self.kb_visible = False
+                      self.kb_rev.set_reveal_child(False)
+                      GLib.timeout_add(250, lambda: (not self.kb_visible and self.kb_win.set_visible(False), False)[1])
+
+              def toggle_action_bar(self):
+                  if not self.bar_visible:
+                      self.bar_visible = True
+                      self.bar_win.present()
+                      GLib.timeout_add(15, lambda: (self.bar_rev.set_reveal_child(True), False)[1])
+                  else:
+                      self.bar_visible = False
+                      self.bar_rev.set_reveal_child(False)
+                      GLib.timeout_add(250, lambda: (not self.bar_visible and self.bar_win.set_visible(False), False)[1])
+
+              def _on_mod(self, _btn, mod_name):
+                  state = not self.engine.mods[mod_name]
+                  self.engine.mods[mod_name] = state
+                  for b in self.engine.mod_buttons[mod_name]:
+                      if state:
+                          b.add_css_class("mod-active")
+                      else:
+                          b.remove_css_class("mod-active")
+
+              def _on_key(self, _btn, code):
+                  self.engine.press_key(code)
+
+          if __name__ == "__main__":
+              app = FloatingKeyboardApp()
+              app.run(None)
+          KB_EOF
+          chmod 755 /usr/local/bin/keyboard-daemon.py
+
+          cat << 'EOF' > /usr/local/bin/keyboard
+          #!/bin/bash
+          export LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so
+          export GDK_BACKEND=wayland
+          exec python3 /usr/local/bin/keyboard-daemon.py
+          EOF
+          chmod 755 /usr/local/bin/keyboard
+
+          # Enable ONLY fast essential services (docker/containerd/ollama stay on-demand -> 0 boot hang!)
+          systemctl enable NetworkManager bluetooth sddm sshd systemd-timesyncd earlyoom m21-max-power
+          systemctl disable docker containerd ollama 2>/dev/null || true
+
+          # KDE Plasma 6.8: Frame-1 90-Degree Landscape + Glassy Translucent Taskbar + High-Animated UI + Silent Keyboard Autostart (ZERO Desktop Icons!)
+          mkdir -p /home/rudra/.config/plasma-workspace/env /home/rudra/.config/autostart /home/rudra/.config/kitty /home/rudra/.config/hypr /home/rudra/.config/waybar /home/rudra/Desktop
+
+          cat << 'EOF' > /home/rudra/.config/plasma-workspace/env/m21-env.sh
+          export QT_QPA_PLATFORM=wayland
+          export MOZ_ENABLE_WAYLAND=1
+          EOF
+          chmod 755 /home/rudra/.config/plasma-workspace/env/m21-env.sh
+
+          cat << 'EOF' > /home/rudra/.config/autostart/keyboard.desktop
+          [Desktop Entry]
+          Type=Application
+          Name=Keyboard
+          Exec=/usr/local/bin/keyboard
+          X-KDE-Autostart-Phase=2
+          EOF
+
+          cat << 'EOF' > /home/rudra/.config/kwinrc
+          [Plugins]
+          blurEnabled=true
+          contrastEnabled=true
+          magiclampEnabled=true
+          glideEnabled=true
+          scaleEnabled=true
+
+          [Effect-blur]
+          BlurStrength=12
+          NoiseStrength=2
+
+          [Compositing]
+          AnimationSpeed=2
+          LatencyPolicy=ExtremelyLow
+          MaxFPS=60
+
+          [Wayland]
+          InputMethod=/usr/share/applications/org.kde.plasma.keyboard.desktop
+          VirtualKeyboardEnabled=false
+          EOF
+
+          cat << 'EOF' > /home/rudra/.config/plasmarc
+          [Theme]
+          name=breeze-dark
+
+          [PlasmaToolTips]
+          Delay=0.4
+          EOF
+
+          cat << 'EOF' > /home/rudra/.config/plasmashellrc
+          [PlasmaViews][Panel 2]
+          floating=1
+          panelOpacity=2
+          EOF
+
+          cat << 'EOF' > /home/rudra/.config/kdeglobals
+          [KDE]
+          AnimationDurationFactor=0.65
+          LookAndFeelPackage=org.kde.breezedark.desktop
+
+          [Icons]
+          Theme=Papirus-Dark
+          EOF
+
+          cat << 'EOF' > /home/rudra/.config/kwinoutputconfig.json
+          [
+            {
+              "data": [
+                {
+                  "autoRotation": "InTabletMode",
+                  "connectorName": "Unknown-1",
+                  "mode": {
+                    "height": 2340,
+                    "refreshRate": 60000,
+                    "width": 1080
+                  },
+                  "scale": 1.5,
+                  "transform": "Rotated270"
+                }
+              ],
+              "name": "outputs"
+            }
+          ]
+          EOF
+
+          # Kitty Glass Terminal
+          cat << 'EOF' > /home/rudra/.config/kitty/kitty.conf
+          font_family JetBrainsMono Nerd Font
+          font_size 11.5
+          background_opacity 0.82
+          cursor_trail 3
+          confirm_os_window_close 0
+          EOF
+
+          # Hyprland High-Animated Bezier + Glassy Translucent Waybar + Floating Keyboard
+          cat << 'EOF' > /home/rudra/.config/hypr/hyprland.conf
+          monitor=,preferred,auto,1.5,transform,3
+          exec-once = waybar & swaync & swww-daemon & /usr/local/bin/keyboard
+          animations {
+              enabled = yes
+              bezier = overshot, 0.05, 0.9, 0.1, 1.05
+              animation = windows, 1, 5, overshot, slide
+              animation = windowsOut, 1, 4, default, popin 80%
+              animation = fade, 1, 4, default
+              animation = workspaces, 1, 5, overshot, slide
+          }
+          decoration {
+              rounding = 16
+              blur {
+                  enabled = true
+                  size = 10
+                  passes = 3
+              }
+          }
+          EOF
+
+          cat << 'EOF' > /home/rudra/.config/waybar/style.css
+          * { font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif; font-size: 13px; }
+          window#waybar {
+              background: rgba(15, 23, 42, 0.42);
+              border: 1.5px solid rgba(255, 255, 255, 0.22);
+              border-radius: 16px;
+              color: #f8fafc;
+          }
+          EOF
+
+          # ZSH Pro Shell
+          cat << 'EOF' > /home/rudra/.zshrc
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          command -v starship >/dev/null && eval "$(starship init zsh)"
+          command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
+          alias ll='ls -lah'
+          EOF
+
+          chown -R rudra:rudra /home/rudra
           pacman -Scc --noconfirm
+          rm -rf /var/cache/pacman/pkg/* /tmp/setup_master_v2.sh
           CHROOT_EOF
 
-      - name: 10-Point Verification & Smoke Test Gate inside ARM64 Chroot
-        run: |
-          set -e
-          sudo chroot /mnt/arch /bin/bash -e << 'VERIFY_EOF'
-          echo "=== VERIFICATION GATE ==="
-          test -L /sbin/init || test -x /sbin/init
-          readlink -f /sbin/init | grep -q "systemd"
-          test -d /mnt/data
-          test -d /usr/lib/firmware
-          id rudra
-          test -f /etc/sddm.conf.d/autologin.conf
-          test -f /etc/systemd/zram-generator.conf
-          test -f /etc/sysctl.d/99-m21-turbo.conf
-          pacman -Q mesa vulkan-panfrost plasma-desktop sddm networkmanager bluez pipewire python nodejs git zram-generator
-          python3 --version
-          node --version
-          gcc --version | head -n 1
-          systemctl is-enabled NetworkManager.service
-          systemctl is-enabled bluetooth.service
-          systemctl is-enabled sddm.service
-          echo "ALL_10_CHECKS_PASSED_OK"
-          VERIFY_EOF
+          sudo chmod 755 /mnt/arch/tmp/setup_master_v2.sh
+          sudo chroot /mnt/arch /tmp/setup_master_v2.sh
 
-      - name: Unmount, fsck, compress, and prepare release assets
+      - name: 15-Point ARM64 QEMU Verification Gate
         run: |
+          sudo chroot /mnt/arch /bin/bash -c '
           set -e
-          sudo pkill -9 gpg-agent 2>/dev/null || true
+          echo "=== 15-POINT VERIFICATION GATE ==="
+          pacman -Q mesa vulkan-panfrost plasma-desktop systemsettings dolphin konsole plasma-keyboard qt6-virtualkeyboard kscreen gtk4 gtk4-layer-shell python-gobject python-evdev sddm networkmanager bluez earlyoom zram-generator python nodejs git
+          python3 -m py_compile /usr/local/bin/keyboard-daemon.py
+          python3 -c "import gi; gi.require_version(\"Gtk\", \"4.0\"); gi.require_version(\"Gtk4LayerShell\", \"1.0\"); from gi.repository import Gtk, Gtk4LayerShell; import evdev; print(\"GTK4_LAYERSHELL_EVDEV_OK\")"
+          test -x /usr/local/bin/keyboard
+          test -x /usr/bin/plasma-keyboard
+          ldd /usr/bin/plasma-keyboard | grep -q "not found" && exit 1 || echo "PLASMA_KEYBOARD_LIBS_OK"
+          test -x /usr/bin/kscreen-doctor
+          test -f /home/rudra/.config/kwinoutputconfig.json
+          test -f /home/rudra/.config/autostart/keyboard.desktop
+          test -z "$(ls -A /home/rudra/Desktop)"
+          grep -q "ShowStatus=no" /etc/systemd/system.conf.d/99-quiet.conf
+          test -L /etc/systemd/system/multi-user.target.wants/m21-max-power.service
+          test -L /etc/systemd/system/multi-user.target.wants/earlyoom.service
+          test ! -L /etc/systemd/system/multi-user.target.wants/docker.service
+          test -L /sbin/init
+          stat -c "%a %U:%G" / /usr /usr/bin /usr/lib /usr/share
+          echo "ALL_15_CHECKS_PASSED_OK"
+          '
+
+      - name: Clean unmount, e2fsck, compress & split
+        run: |
+          sudo chroot /mnt/arch pkill -9 gpg-agent 2>/dev/null || true
+          sudo rm -f /mnt/arch/usr/bin/qemu-aarch64-static
           sudo fuser -km /mnt/arch 2>/dev/null || true
           sleep 2
-          sudo umount -l /mnt/arch/dev/pts /mnt/arch/dev /mnt/arch/sys /mnt/arch/proc 2>/dev/null || true
-          sudo umount -R /mnt/arch || sudo umount -l /mnt/arch
-          sync
-          e2fsck -fy m21-arch-rootfs.img || true
+          sudo umount -R /mnt/arch
           e2fsck -fn m21-arch-rootfs.img
-          zstd -T0 -12 -o m21-arch-rootfs.img.zst m21-arch-rootfs.img
-          rm -f m21-arch-rootfs.img
-          ls -lh m21-arch-rootfs.img.zst
-
-          mkdir -p release_assets
-          SIZE_BYTES=$(stat -c%s m21-arch-rootfs.img.zst)
-          echo "COMPRESSED_BYTES=$SIZE_BYTES"
-          if [ "$SIZE_BYTES" -gt 1900000000 ]; then
-            split -b 1500M -d m21-arch-rootfs.img.zst release_assets/m21-arch-rootfs.img.zst.part-
-            sha256sum release_assets/m21-arch-rootfs.img.zst.part-* > release_assets/SHA256SUMS.txt
-          else
-            mv m21-arch-rootfs.img.zst release_assets/
-            sha256sum release_assets/m21-arch-rootfs.img.zst > release_assets/SHA256SUMS.txt
-          fi
-          ls -lh release_assets/
+          zstd -T0 -12 m21-arch-rootfs.img -o m21-arch-rootfs.img.zst
+          split -b 1500M -d m21-arch-rootfs.img.zst m21-arch-rootfs.img.zst.part-
+          sha256sum m21-arch-rootfs.img.zst.part-* > SHA256SUMS.txt
+          ls -lh m21-arch-rootfs.img.zst.part-* SHA256SUMS.txt
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -e
-          TAG="v-m21-arch-pro-$(date +%Y%m%d-%H%M)"
-          gh release create "$TAG" release_assets/* \
-            --title "M21 Arch Linux ARM Ultimate Pro RootFS ($TAG)" \
-            --notes "Verified Arch Linux ARM (aarch64 Rolling Dec 2026) Ultimate Pro RootFS for Samsung Galaxy M21: Mesa 26.3+, vulkan-panfrost, KDE Plasma 6.8, SDDM autologin (rudra/rudra), zRAM 4G zstd + BBR turbo sysctl, VS Code/Neovim/Python/uv/Node/Go/Rust/Docker/Podman/Distrobox/Ollama, full Pentesting suite, Nix/Flatpak. Passed 10-point ARM64 chroot verification and e2fsck."
+          TAG="v-m21-master-arch-v2-$(date +%Y%m%d-%H%M)"
+          gh release create "$TAG" m21-arch-rootfs.img.zst.part-* SHA256SUMS.txt \
+            --title "M21 Master Arch Linux ARM v2.0 Max-Power ($TAG)" \
+            --notes "A-to-Z Master Arch Linux ARM v2.0: 3D Glassy Floating Keyboard + Right-Edge Slide Copy/Paste/Enter (Konsole+Apps), Glassy Translucent Taskbar, Frame-1 90-deg Landscape, Silent Boot, Max CPU/GPU/IO Power, EarlyOOM, Coding+Hacking+46-Agent Suite, 15-point ARM64 verified."
