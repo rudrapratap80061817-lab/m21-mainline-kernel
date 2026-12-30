@@ -510,7 +510,8 @@ static const char *FS_WALLPAPER =
 "uniform float uTime;\n"
 "uniform vec2 uRes;\n"
 "void main(){\n"
-"  vec2 p = (vUV - 0.5) * vec2(uRes.x/uRes.y, 1.0);\n"
+"  vec2 luv = vec2(vUV.y, 1.0 - vUV.x);\n"
+"  vec2 p = (luv - 0.5) * vec2(uRes.x/uRes.y, 1.0);\n"
 "  float t = uTime * 0.28;\n"
 "  float w1 = sin(p.x * 2.8 + t + sin(p.y * 2.2 - t * 0.7));\n"
 "  float w2 = cos(p.y * 3.4 - t * 0.8 + sin(p.x * 2.5 + t * 0.6));\n"
@@ -522,7 +523,7 @@ static const char *FS_WALLPAPER =
 "  vec3 cyan = vec3(0.14, 0.42, 0.62) * pow(silk, 3.0) * 0.55;\n"
 "  vec3 glass_sheen = vec3(0.68, 0.86, 1.0) * caustic * 0.24;\n"
 "  vec3 col = base + indigo + cyan + glass_sheen;\n"
-"  oCol = vec4(col, 1.0);\n"
+"  oCol = vec4(col.b, col.g, col.r, 1.0);\n"
 "}\n";
 
 /* Unified 6452.png Apple Liquid Glass Squircle + SDF Rounded Window Shader */
@@ -542,7 +543,7 @@ static const char *FS_GLASS =
 "  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n"
 "}\n"
 "void main(){\n"
-"  vec2 px = vec2(vUV.x * uRes.x, (1.0 - vUV.y) * uRes.y);\n"
+"  vec2 px = vec2(vUV.y * uRes.x, (1.0 - vUV.x) * uRes.y);\n"
 "  vec2 ctr = uRect.xy + uRect.zw * 0.5;\n"
 "  vec2 halfSz = uRect.zw * 0.5;\n"
 "  float d = sdRoundBox(px - ctr, halfSz, uRad);\n"
@@ -550,7 +551,7 @@ static const char *FS_GLASS =
 "  float mask = 1.0 - smoothstep(-aa, aa, d);\n"
 "  if (mask <= 0.001) discard;\n"
 "  if (uMode > 1.5) {\n"
-"    oCol = vec4(uTint.rgb, uTint.a * mask);\n"
+"    oCol = vec4(uTint.bgr, uTint.a * mask);\n"
 "    return;\n"
 "  }\n"
 "  vec2 local = (px - uRect.xy) / max(uRect.zw, vec2(1.0));\n"
@@ -562,11 +563,11 @@ static const char *FS_GLASS =
 "    vec3 body = mix(vec3(0.08, 0.10, 0.16), uTint.rgb, 0.42);\n"
 "    vec3 col = body + disp + vec3(0.85, 0.93, 1.0) * (specTL * 0.42 + specBR * 0.22);\n"
 "    float alpha = clamp(uTint.a + rim * 0.32, 0.0, 0.96) * mask;\n"
-"    oCol = vec4(col, alpha);\n"
+"    oCol = vec4(col.b, col.g, col.r, alpha);\n"
 "  } else {\n"
 "    vec3 grad = mix(vec3(0.04, 0.05, 0.08), uTint.rgb * 0.28 + vec3(0.05), 1.0 - local.y * 0.65);\n"
 "    vec3 col = grad + vec3(0.75, 0.88, 1.0) * rim * 0.14;\n"
-"    oCol = vec4(col, uTint.a * mask);\n"
+"    oCol = vec4(col.b, col.g, col.r, uTint.a * mask);\n"
 "  }\n"
 "}\n";
 
