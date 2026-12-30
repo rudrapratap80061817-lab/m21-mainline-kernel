@@ -212,6 +212,7 @@
 		battery@71 {
 			compatible = "siliconmitus,sm5713-fg";
 			reg = <0x71>;
+			samsung,ccic-bus = <&i2c_0>;
 		};
 	};
 
@@ -302,6 +303,7 @@
 	snps,dis_u2_susphy_quirk;
 	snps,dis_u3_susphy_quirk;
 	snps,dis-del-phy-power-chg-quirk;
+	snps,parkmode-disable-ss-quirk;
 };
 
 &soc {
