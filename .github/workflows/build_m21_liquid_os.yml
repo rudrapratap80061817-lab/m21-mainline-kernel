@@ -1,0 +1,43 @@
+name: Build M21 Liquid OS (Zero-X11 Zero-Wayland ARM64)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'liquid_os/**'
+      - '.github/workflows/build_m21_liquid_os.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM64 Cross Toolchain & QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static curl tar zstd
+      - name: Compile & QEMU Self-Test in Arch ARM64
+        run: |
+          mkdir -p sysroot
+          curl -fsSL http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | sudo tar -xz -C sysroot
+          sudo cp /usr/bin/qemu-aarch64-static sysroot/usr/bin/
+          sudo cp liquid_os/m21_liquid_os.c sysroot/tmp/m21_liquid_os.c
+          sudo chroot sysroot /bin/bash -c '
+            set -e
+            sed -i "s/^#ParallelDownloads.*/ParallelDownloads = 10/" /etc/pacman.conf
+            grep -q "^DisableSandbox" /etc/pacman.conf || sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
+            pacman-key --init && pacman-key --populate archlinuxarm
+            pacman -Sy --noconfirm --needed gcc pkgconf libdrm mesa libevdev
+            gcc -O3 -Wall -Wextra -Werror -o /tmp/m21-liquid-os /tmp/m21_liquid_os.c $(pkg-config --cflags --libs libdrm gbm egl glesv2) -lm
+            /tmp/m21-liquid-os --self-test
+            ldd /tmp/m21-liquid-os
+          '
+          cp sysroot/tmp/m21-liquid-os m21-liquid-os
+          chmod +x m21-liquid-os
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v-m21-liquid-os-r${{ github.run_number }}"
+          gh release create "$TAG" m21-liquid-os --title "M21 Liquid OS $TAG" --notes "Zero-X11/Zero-Wayland Panfrost GLES3 Compositor (QEMU self-test passed)"
