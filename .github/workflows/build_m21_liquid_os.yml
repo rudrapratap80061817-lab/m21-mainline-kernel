@@ -13,15 +13,23 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Install ARM64 Cross Toolchain & QEMU
+      - name: Install QEMU ARM64 & Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-user-static curl tar zstd
+          sudo apt-get install -y curl tar zstd
+          sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user qemu-user-binfmt
       - name: Compile & QEMU Self-Test in Arch ARM64
         run: |
           mkdir -p sysroot
           curl -fsSL http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | sudo tar -xz -C sysroot
-          sudo cp /usr/bin/qemu-aarch64-static sysroot/usr/bin/
+          QEMU_BIN=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
+          sudo cp "$QEMU_BIN" sysroot/usr/bin/qemu-aarch64-static
+          sudo cp "$QEMU_BIN" sysroot/usr/bin/qemu-aarch64
+          sudo rm -f sysroot/etc/resolv.conf
+          sudo cp /etc/resolv.conf sysroot/etc/resolv.conf
+          sudo mount --bind /proc sysroot/proc
+          sudo mount --bind /sys sysroot/sys
+          sudo mount --bind /dev sysroot/dev
           sudo cp liquid_os/m21_liquid_os.c sysroot/tmp/m21_liquid_os.c
           sudo chroot sysroot /bin/bash -c '
             set -e
@@ -33,6 +41,7 @@ jobs:
             /tmp/m21-liquid-os --self-test
             ldd /tmp/m21-liquid-os
           '
+          sudo umount sysroot/dev sysroot/sys sysroot/proc || true
           cp sysroot/tmp/m21-liquid-os m21-liquid-os
           chmod +x m21-liquid-os
       - name: Publish Release
