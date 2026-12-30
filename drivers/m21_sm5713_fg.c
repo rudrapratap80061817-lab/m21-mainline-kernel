@@ -192,6 +192,63 @@ static int m21_sm5713_set_otg(struct m21_sm5713_fg *fg, bool enable)
 	return 0;
 }
 
+#define SM5713_CHG_REG_FLED1CNTL1 0x41
+#define SM5713_CHG_REG_FLED1CNTL2 0x42
+
+static ssize_t torch_led_show(struct device *dev,
+			      struct device_attribute *attr, char *buf)
+{
+	struct m21_sm5713_fg *fg = dev_get_drvdata(dev);
+	int cntl1, cntl2, lvl;
+
+	if (!fg || !fg->chg_client)
+		return -ENODEV;
+	cntl1 = i2c_smbus_read_byte_data(fg->chg_client, SM5713_CHG_REG_FLED1CNTL1);
+	cntl2 = i2c_smbus_read_byte_data(fg->chg_client, SM5713_CHG_REG_FLED1CNTL2);
+	if (cntl1 < 0 || cntl2 < 0)
+		return sysfs_emit(buf, "err\n");
+	if ((cntl1 & 0x03) == 0)
+		return sysfs_emit(buf, "0\n");
+	lvl = ((cntl2 >> 4) & 0x07) + 1;
+	return sysfs_emit(buf, "%d\n", lvl);
+}
+
+static ssize_t torch_led_store(struct device *dev,
+			       struct device_attribute *attr,
+			       const char *buf, size_t count)
+{
+	struct m21_sm5713_fg *fg = dev_get_drvdata(dev);
+	unsigned int val = 0;
+	int ret, v1, v2;
+
+	if (!fg || !fg->chg_client)
+		return -ENODEV;
+	ret = kstrtouint(buf, 0, &val);
+	if (ret)
+		return ret;
+	if (val > 8)
+		val = 8;
+
+	v1 = i2c_smbus_read_byte_data(fg->chg_client, SM5713_CHG_REG_FLED1CNTL1);
+	v2 = i2c_smbus_read_byte_data(fg->chg_client, SM5713_CHG_REG_FLED1CNTL2);
+	if (v1 < 0 || v2 < 0)
+		return -EIO;
+
+	if (val == 0) {
+		v1 &= ~0x03;
+		ret = i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_FLED1CNTL1, v1);
+	} else {
+		v2 = (v2 & ~0x70) | (((val - 1) & 0x07) << 4);
+		i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_FLED1CNTL2, v2);
+		v1 = (v1 & ~0x03) | 0x01;
+		ret = i2c_smbus_write_byte_data(fg->chg_client, SM5713_CHG_REG_FLED1CNTL1, v1);
+	}
+	if (ret < 0)
+		return ret;
+	return count;
+}
+static DEVICE_ATTR_RW(torch_led);
+
 static ssize_t otg_vbus_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct m21_sm5713_fg *fg = dev_get_drvdata(dev);
@@ -432,6 +489,7 @@ static int m21_sm5713_probe(struct i2c_client *client)
 		return PTR_ERR(fg->usb_psy);
 
 	device_create_file(&client->dev, &dev_attr_otg_vbus);
+	device_create_file(&client->dev, &dev_attr_torch_led);
 	device_create_file(&client->dev, &dev_attr_typec_status);
 
 	fg->last_online = m21_sm5713_get_usb_online(fg);
@@ -453,6 +511,7 @@ static void m21_sm5713_remove(struct i2c_client *client)
 
 	cancel_delayed_work_sync(&fg->poll_work);
 	device_remove_file(&client->dev, &dev_attr_typec_status);
+	device_remove_file(&client->dev, &dev_attr_torch_led);
 	device_remove_file(&client->dev, &dev_attr_otg_vbus);
 	if (fg->ccic_client)
 		i2c_unregister_device(fg->ccic_client);
