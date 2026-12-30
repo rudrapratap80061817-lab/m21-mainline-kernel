@@ -240,7 +240,7 @@ static void files_reload(ShellState *st) {
     struct dirent *e;
     while ((e = readdir(d)) != NULL && st->file_count < 18) {
         if (e->d_name[0] == '.') continue;
-        char full[384];
+        char full[600];
         snprintf(full, sizeof(full), "%s/%s", st->cur_dir, e->d_name);
         struct stat sb;
         bool isd = (stat(full, &sb) == 0 && S_ISDIR(sb.st_mode));
@@ -626,7 +626,7 @@ static void handle_app_content_tap(ShellState *st, int app_id, Rect r, float x, 
                     if (sl && sl != st->cur_dir) *sl = '\0';
                     else snprintf(st->cur_dir, sizeof(st->cur_dir), "/");
                 } else {
-                    char nxt[384];
+                    char nxt[600];
                     if (strcmp(st->cur_dir, "/") == 0) snprintf(nxt, sizeof(nxt), "/%s", st->file_names[i]);
                     else snprintf(nxt, sizeof(nxt), "%s/%s", st->cur_dir, st->file_names[i]);
                     snprintf(st->cur_dir, sizeof(st->cur_dir), "%.255s", nxt);
