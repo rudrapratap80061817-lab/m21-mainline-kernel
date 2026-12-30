@@ -29,7 +29,7 @@
 #define DESK_COUNT 5
 #define EDGE_BAND 56.0f
 #define APPBAR_W 116.0f
-#define TASKBAR_H 104.0f
+#define TASKBAR_H 124.0f
 #define NOTCH_Y0 420.0f
 #define NOTCH_Y1 660.0f
 #define SPLIT_GAP 14.0f
@@ -92,6 +92,7 @@ typedef struct {
     bool torch_on;
     bool wifi_on;
     bool bt_on;
+    float ripple_x, ripple_y, ripple_t;
     AppItem apps[APP_COUNT];
     DesktopState desks[DESK_COUNT];
 } ShellState;
@@ -373,9 +374,9 @@ static int find_taskbar_app_at(const ShellState *st, float x, float y) {
     float bx = 36.0f;
     for (int i = 0; i < APP_COUNT; i++) {
         if (!st->apps[i].running) continue;
-        Rect r = {bx, LOGICAL_H - TASKBAR_H + 14.0f, 76.0f, 76.0f};
+        Rect r = {bx, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         if (pt_in_rect(x, y, r)) return i;
-        bx += 92.0f;
+        bx += 108.0f;
     }
     return -1;
 }
@@ -457,10 +458,10 @@ static void handle_tap(ShellState *st, float x, float y) {
             return;
         }
         /* Control Center on right: Wi-Fi, BT, Torch, Reboot */
-        Rect cc_wifi  = {LOGICAL_W - 392.0f, LOGICAL_H - TASKBAR_H + 14.0f, 76.0f, 76.0f};
-        Rect cc_bt    = {LOGICAL_W - 300.0f, LOGICAL_H - TASKBAR_H + 14.0f, 76.0f, 76.0f};
-        Rect cc_torch = {LOGICAL_W - 208.0f, LOGICAL_H - TASKBAR_H + 14.0f, 76.0f, 76.0f};
-        Rect cc_reb   = {LOGICAL_W - 116.0f, LOGICAL_H - TASKBAR_H + 14.0f, 76.0f, 76.0f};
+        Rect cc_wifi  = {LOGICAL_W - 456.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
+        Rect cc_bt    = {LOGICAL_W - 348.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
+        Rect cc_torch = {LOGICAL_W - 240.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
+        Rect cc_reb   = {LOGICAL_W - 132.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         if (pt_in_rect(x, y, cc_wifi))  { st->wifi_on = !st->wifi_on; return; }
         if (pt_in_rect(x, y, cc_bt))    { st->bt_on = !st->bt_on; return; }
         if (pt_in_rect(x, y, cc_torch)) { toggle_torch_hw(st); return; }
@@ -473,7 +474,7 @@ static void handle_tap(ShellState *st, float x, float y) {
     Rect rects[4];
     int n = compute_tile_rects(d, st->vp_shift, apps, rects);
     for (int i = 0; i < n; i++) {
-        Rect close_btn = {rects[i].x + rects[i].w - 58.0f, rects[i].y + 14.0f, 44.0f, 44.0f};
+        Rect close_btn = {rects[i].x + rects[i].w - 68.0f, rects[i].y + 14.0f, 54.0f, 54.0f};
         if (pt_in_rect(x, y, close_btn)) {
             int rem = apps[i];
             desk_remove_app(d, rem);
@@ -809,6 +810,7 @@ int main(int argc, char **argv) {
                     if (ev.value == 1) {
                         st.touch_down = true;
                         st.td_x = st.tx; st.td_y = st.ty;
+                        st.ripple_x = st.tx; st.ripple_y = st.ty; st.ripple_t = 0.01f;
                         st.td_ms = cur_ms;
                         st.edge_consumed = false;
                         st.hold_taskbar_app = find_taskbar_app_at(&st, st.tx, st.ty);
@@ -845,6 +847,7 @@ int main(int argc, char **argv) {
         st.agent_anim = lerpf(st.agent_anim, st.agent_open ? 1.0f : 0.0f, sp);
         st.sw_morph = lerpf(st.sw_morph, st.switcher_open ? 1.0f : 0.0f, sp);
         st.split_overlay_anim = lerpf(st.split_overlay_anim, st.drag_split_active ? 1.0f : 0.0f, sp);
+        if (st.ripple_t > 0.0f) { st.ripple_t += dt * 2.6f; if (st.ripple_t >= 1.0f) st.ripple_t = 0.0f; }
         for (int i = 0; i < APP_COUNT; i++) {
             if (st.apps[i].running && st.apps[i].launch_t < 1.0f) {
                 st.apps[i].launch_t = clampf(st.apps[i].launch_t + dt * 3.8f, 0.0f, 1.0f);
@@ -873,9 +876,13 @@ int main(int argc, char **argv) {
                     lerpf(a->origin.h, rects[i].h, e)
                 };
                 draw_box(prog_glass, r, 38.0f, a->r, a->g, a->b, 0.94f * (1.0f - st.sw_morph), 1.0f, elapsed);
-                /* Subtle top-right close pill on each tile */
-                Rect cbtn = {r.x + r.w - 50.0f, r.y + 18.0f, 32.0f, 32.0f};
-                draw_box(prog_glass, cbtn, 16.0f, 0.95f, 0.28f, 0.30f, 0.72f * (1.0f - st.sw_morph), 0.0f, elapsed);
+                /* 3 Big Touch-Friendly Liquid Glass Window Buttons (Min / Max / Close) */
+                Rect b_min = {r.x + r.w - 178.0f, r.y + 18.0f, 44.0f, 44.0f};
+                Rect b_max = {r.x + r.w - 122.0f, r.y + 18.0f, 44.0f, 44.0f};
+                Rect b_cls = {r.x + r.w - 66.0f,  r.y + 18.0f, 44.0f, 44.0f};
+                draw_box(prog_glass, b_min, 22.0f, 0.96f, 0.76f, 0.20f, 0.80f * (1.0f - st.sw_morph), 0.0f, elapsed);
+                draw_box(prog_glass, b_max, 22.0f, 0.22f, 0.86f, 0.44f, 0.80f * (1.0f - st.sw_morph), 0.0f, elapsed);
+                draw_box(prog_glass, b_cls, 22.0f, 0.96f, 0.26f, 0.30f, 0.86f * (1.0f - st.sw_morph), 0.0f, elapsed);
             }
         }
 
@@ -952,21 +959,21 @@ int main(int argc, char **argv) {
 
         /* Top-Right Copy / Paste / Enter Pinned Buttons */
         if (st.cpe_anim > 0.01f) {
-            float cx = lerpf(LOGICAL_W + 20.0f, LOGICAL_W - 288.0f, st.cpe_anim);
+            float cx = lerpf(LOGICAL_W + 20.0f, LOGICAL_W - 356.0f, st.cpe_anim);
             for (int b = 0; b < 3; b++) {
-                draw_box(prog_glass, (Rect){cx + b * 90.0f, 24.0f, 80.0f, 62.0f}, 20.0f, 0.36f, 0.62f, 0.96f, 0.56f * st.cpe_anim, 0.0f, elapsed);
+                draw_box(prog_glass, (Rect){cx + b * 114.0f, 22.0f, 106.0f, 78.0f}, 24.0f, 0.36f, 0.62f, 0.96f, 0.60f * st.cpe_anim, 0.0f, elapsed);
             }
         }
 
         /* Bottom-Right Apple Liquid Glass On-Screen Keyboard */
         if (st.kbd_anim > 0.01f) {
-            float ky = lerpf(LOGICAL_H + 20.0f, LOGICAL_H - 360.0f - st.vp_shift, st.kbd_anim);
-            draw_box(prog_glass, (Rect){320.0f, ky, LOGICAL_W - 640.0f, 340.0f}, 34.0f, 0.20f, 0.26f, 0.42f, 0.52f * st.kbd_anim, 0.0f, elapsed);
+            float ky = lerpf(LOGICAL_H + 20.0f, LOGICAL_H - 410.0f - st.vp_shift, st.kbd_anim);
+            draw_box(prog_glass, (Rect){220.0f, ky, LOGICAL_W - 440.0f, 390.0f}, 36.0f, 0.20f, 0.26f, 0.42f, 0.54f * st.kbd_anim, 0.0f, elapsed);
             for (int row = 0; row < 4; row++) {
                 int cols = (row == 3) ? 5 : 10;
-                float kw = (LOGICAL_W - 720.0f) / (float)cols - 10.0f;
+                float kw = (LOGICAL_W - 500.0f) / (float)cols - 12.0f;
                 for (int c = 0; c < cols; c++) {
-                    Rect kr = {360.0f + c * (kw + 10.0f), ky + 22.0f + row * 76.0f, kw, 64.0f};
+                    Rect kr = {250.0f + c * (kw + 12.0f), ky + 24.0f + row * 88.0f, kw, 76.0f};
                     draw_box(prog_glass, kr, 16.0f, 0.58f, 0.68f, 0.88f, 0.44f * st.kbd_anim, 0.0f, elapsed);
                 }
             }
@@ -978,18 +985,23 @@ int main(int argc, char **argv) {
             float bx = 36.0f;
             for (int i = 0; i < APP_COUNT; i++) {
                 if (!st.apps[i].running) continue;
-                draw_box(prog_glass, (Rect){bx, ty, 76.0f, 76.0f}, 22.0f, st.apps[i].r, st.apps[i].g, st.apps[i].b, 0.60f * st.taskbar_anim, 0.0f, elapsed);
+                draw_box(prog_glass, (Rect){bx, ty, 92.0f, 92.0f}, 26.0f, st.apps[i].r, st.apps[i].g, st.apps[i].b, 0.62f * st.taskbar_anim, 0.0f, elapsed);
                 /* Active dot indicator underneath (6450.png style) */
-                draw_box(prog_glass, (Rect){bx + 32.0f, ty + 80.0f, 12.0f, 6.0f}, 3.0f, 0.90f, 0.96f, 1.0f, 0.92f * st.taskbar_anim, 0.0f, elapsed);
-                bx += 92.0f;
+                draw_box(prog_glass, (Rect){bx + 38.0f, ty + 96.0f, 16.0f, 7.0f}, 3.5f, 0.90f, 0.96f, 1.0f, 0.94f * st.taskbar_anim, 0.0f, elapsed);
+                bx += 108.0f;
             }
             /* Control Center tiles on right: Wi-Fi, BT, Torch, Reboot */
-            draw_box(prog_glass, (Rect){LOGICAL_W - 392.0f, ty, 76.0f, 76.0f}, 22.0f, 0.18f, st.wifi_on ? 0.78f : 0.30f, 0.96f, 0.60f * st.taskbar_anim, 0.0f, elapsed);
-            draw_box(prog_glass, (Rect){LOGICAL_W - 300.0f, ty, 76.0f, 76.0f}, 22.0f, 0.24f, 0.46f, st.bt_on ? 0.98f : 0.35f, 0.60f * st.taskbar_anim, 0.0f, elapsed);
-            draw_box(prog_glass, (Rect){LOGICAL_W - 208.0f, ty, 76.0f, 76.0f}, 22.0f, st.torch_on ? 0.98f : 0.38f, st.torch_on ? 0.84f : 0.38f, 0.22f, 0.64f * st.taskbar_anim, 0.0f, elapsed);
-            draw_box(prog_glass, (Rect){LOGICAL_W - 116.0f, ty, 76.0f, 76.0f}, 22.0f, 0.96f, 0.24f, 0.28f, 0.60f * st.taskbar_anim, 0.0f, elapsed);
+            draw_box(prog_glass, (Rect){LOGICAL_W - 456.0f, ty, 92.0f, 92.0f}, 26.0f, 0.18f, st.wifi_on ? 0.78f : 0.30f, 0.96f, 0.62f * st.taskbar_anim, 0.0f, elapsed);
+            draw_box(prog_glass, (Rect){LOGICAL_W - 348.0f, ty, 92.0f, 92.0f}, 26.0f, 0.24f, 0.46f, st.bt_on ? 0.98f : 0.35f, 0.62f * st.taskbar_anim, 0.0f, elapsed);
+            draw_box(prog_glass, (Rect){LOGICAL_W - 240.0f, ty, 92.0f, 92.0f}, 26.0f, st.torch_on ? 0.98f : 0.38f, st.torch_on ? 0.84f : 0.38f, 0.22f, 0.66f * st.taskbar_anim, 0.0f, elapsed);
+            draw_box(prog_glass, (Rect){LOGICAL_W - 132.0f, ty, 92.0f, 92.0f}, 26.0f, 0.96f, 0.24f, 0.28f, 0.62f * st.taskbar_anim, 0.0f, elapsed);
         }
 
+        if (st.ripple_t > 0.0f) {
+            float rr = lerpf(24.0f, 150.0f, ease_out_cubic(st.ripple_t));
+            float ra = (1.0f - st.ripple_t) * 0.42f;
+            draw_box(prog_glass, (Rect){st.ripple_x - rr, st.ripple_y - rr, rr * 2.0f, rr * 2.0f}, rr, 0.62f, 0.86f, 1.0f, ra, 0.0f, elapsed);
+        }
         glFinish();
         glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
         drmModeSetCrtc(kms_fd, crtc_id, fb_id[cur_fb], 0, 0, &conn->connector_id, 1, &mode);
