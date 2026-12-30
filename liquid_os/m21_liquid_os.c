@@ -704,14 +704,12 @@ int main(int argc, char **argv) {
     uint32_t crtc_id = res->crtcs[0];
 
     uint32_t fb_id[2] = {0, 0};
-    uint32_t fb_handle[2] = {0, 0};
     uint64_t fb_size[2] = {0, 0};
     uint8_t *fb_map[2] = {NULL, NULL};
     for (int b = 0; b < 2; b++) {
         struct drm_mode_create_dumb creq = {0};
         creq.width = phys_w; creq.height = phys_h; creq.bpp = 32;
         if (drmIoctl(kms_fd, DRM_IOCTL_MODE_CREATE_DUMB, &creq) < 0) return 1;
-        fb_handle[b] = creq.handle;
         fb_size[b] = creq.size;
         if (drmModeAddFB(kms_fd, phys_w, phys_h, 24, 32, creq.pitch, creq.handle, &fb_id[b]) < 0) return 1;
         struct drm_mode_map_dumb mreq = {0};

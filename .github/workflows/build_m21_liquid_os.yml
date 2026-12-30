@@ -38,7 +38,7 @@ jobs:
             grep -q "^DisableSandbox" /etc/pacman.conf || sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
             pacman-key --init && pacman-key --populate archlinuxarm
             pacman -Sy --noconfirm --needed gcc pkgconf libdrm mesa libevdev
-            gcc -O3 -Wall -Wextra -Werror -o /tmp/m21-liquid-os /tmp/m21_liquid_os.c $(pkg-config --cflags --libs libdrm gbm egl glesv2) -lm
+            gcc -O3 -Wall -Wextra -Werror -o /tmp/m21-liquid-os /tmp/m21_liquid_os.c $(pkg-config --cflags --libs libdrm gbm egl glesv2) -levdev -lm
             /tmp/m21-liquid-os --self-test
             ldd /tmp/m21-liquid-os
           '
