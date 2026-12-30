@@ -572,6 +572,97 @@ static const char *FS_GLASS =
 "  }\n"
 "}\n";
 
+
+/* 60 FPS Native GPU SDF Vector Capsule Shader for "ARCH LINUX BY RUDRA" Boot Animation */
+static const char *FS_SEG =
+"#version 300 es\n"
+"precision highp float;\n"
+"in vec2 vUV;\n"
+"out vec4 oCol;\n"
+"uniform vec2 uRes;\n"
+"uniform vec4 uSeg;\n"
+"uniform float uRad;\n"
+"uniform vec4 uCol;\n"
+"uniform float uSweep;\n"
+"float sdSeg(vec2 p, vec2 a, vec2 b){\n"
+"  vec2 pa = p - a, ba = b - a;\n"
+"  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);\n"
+"  return length(pa - ba * h);\n"
+"}\n"
+"void main(){\n"
+"  vec2 px = vec2(vUV.y * uRes.x, (1.0 - vUV.x) * uRes.y);\n"
+"  float d = sdSeg(px, uSeg.xy, uSeg.zw) - uRad;\n"
+"  float core = 1.0 - smoothstep(-1.5, 1.5, d);\n"
+"  float glow = exp(-max(d, 0.0) * 0.09) * 0.45;\n"
+"  float a = clamp(core + glow, 0.0, 1.0) * uCol.a;\n"
+"  if (a <= 0.003) discard;\n"
+"  float sw = exp(-abs(px.x - uSweep) * 0.0065) * 0.65;\n"
+"  vec3 col = uCol.rgb + vec3(0.65, 0.90, 1.0) * (sw + core * 0.18);\n"
+"  oCol = vec4(col.b, col.g, col.r, a);\n"
+"}\n";
+
+static void draw_seg(GLuint prog, float x0, float y0, float x1, float y1, float rad, float r, float g, float b, float a, float sweep) {
+    glUseProgram(prog);
+    glUniform2f(glGetUniformLocation(prog, "uRes"), LOGICAL_W, LOGICAL_H);
+    glUniform4f(glGetUniformLocation(prog, "uSeg"), x0, y0, x1, y1);
+    glUniform1f(glGetUniformLocation(prog, "uRad"), rad);
+    glUniform4f(glGetUniformLocation(prog, "uCol"), r, g, b, a);
+    glUniform1f(glGetUniformLocation(prog, "uSweep"), sweep);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+static void draw_vec_glyph(GLuint prog, char ch, float x, float y, float w, float h, float rad, float r, float g, float b, float a, float sw) {
+    #define S(x0,y0,x1,y1) draw_seg(prog, x+(x0)*w, y+(y0)*h, x+(x1)*w, y+(y1)*h, rad, r, g, b, a, sw)
+    switch (ch) {
+        case 'A': S(0.0f,1.0f,0.5f,0.0f); S(0.5f,0.0f,1.0f,1.0f); S(0.22f,0.64f,0.78f,0.64f); break;
+        case 'R': S(0.0f,1.0f,0.0f,0.0f); S(0.0f,0.0f,0.78f,0.0f); S(0.78f,0.0f,0.95f,0.24f); S(0.95f,0.24f,0.78f,0.48f); S(0.78f,0.48f,0.0f,0.48f); S(0.42f,0.48f,1.0f,1.0f); break;
+        case 'C': S(0.95f,0.18f,0.62f,0.0f); S(0.62f,0.0f,0.22f,0.0f); S(0.22f,0.0f,0.0f,0.26f); S(0.0f,0.26f,0.0f,0.74f); S(0.0f,0.74f,0.22f,1.0f); S(0.22f,1.0f,0.62f,1.0f); S(0.62f,1.0f,0.95f,0.82f); break;
+        case 'H': S(0.0f,0.0f,0.0f,1.0f); S(1.0f,0.0f,1.0f,1.0f); S(0.0f,0.48f,1.0f,0.48f); break;
+        case 'L': S(0.0f,0.0f,0.0f,1.0f); S(0.0f,1.0f,0.92f,1.0f); break;
+        case 'I': S(0.18f,0.0f,0.82f,0.0f); S(0.5f,0.0f,0.5f,1.0f); S(0.18f,1.0f,0.82f,1.0f); break;
+        case 'N': S(0.0f,1.0f,0.0f,0.0f); S(0.0f,0.0f,1.0f,1.0f); S(1.0f,1.0f,1.0f,0.0f); break;
+        case 'U': S(0.0f,0.0f,0.0f,0.74f); S(0.0f,0.74f,0.24f,1.0f); S(0.24f,1.0f,0.76f,1.0f); S(0.76f,1.0f,1.0f,0.74f); S(1.0f,0.74f,1.0f,0.0f); break;
+        case 'X': S(0.0f,0.0f,1.0f,1.0f); S(1.0f,0.0f,0.0f,1.0f); break;
+        case 'B': S(0.0f,0.0f,0.0f,1.0f); S(0.0f,0.0f,0.74f,0.0f); S(0.74f,0.0f,0.92f,0.22f); S(0.92f,0.22f,0.74f,0.48f); S(0.74f,0.48f,0.0f,0.48f); S(0.74f,0.48f,0.98f,0.74f); S(0.98f,0.74f,0.74f,1.0f); S(0.74f,1.0f,0.0f,1.0f); break;
+        case 'Y': S(0.0f,0.0f,0.5f,0.52f); S(1.0f,0.0f,0.5f,0.52f); S(0.5f,0.52f,0.5f,1.0f); break;
+        case 'D': S(0.0f,0.0f,0.0f,1.0f); S(0.0f,0.0f,0.64f,0.0f); S(0.64f,0.0f,1.0f,0.28f); S(1.0f,0.28f,1.0f,0.72f); S(1.0f,0.72f,0.64f,1.0f); S(0.64f,1.0f,0.0f,1.0f); break;
+        default: break;
+    }
+    #undef S
+}
+
+static void draw_vec_str(GLuint prog, const char *txt, float cx, float y, float gw, float gh, float gap, float rad, float r, float g, float b, float a, float sw) {
+    size_t n = strlen(txt);
+    float total_w = (float)n * gw + (float)(n > 0 ? n - 1 : 0) * gap;
+    float x = cx - total_w * 0.5f;
+    for (size_t i = 0; i < n; i++) {
+        if (txt[i] != ' ') draw_vec_glyph(prog, txt[i], x, y, gw, gh, rad, r, g, b, a, sw);
+        x += gw + gap;
+    }
+}
+
+static void render_arch_rudra_boot(GLuint prog_glass, GLuint prog_seg, float t) {
+    float fade = (t < 2.7f) ? 1.0f : clampf(1.0f - (t - 2.7f) / 0.8f, 0.0f, 1.0f);
+    float intro = ease_out_cubic(clampf(t / 0.9f, 0.0f, 1.0f));
+    float sweep = lerpf(250.0f, LOGICAL_W - 250.0f, clampf((t - 0.3f) / 2.2f, 0.0f, 1.0f));
+    draw_box(prog_glass, (Rect){0.0f, 0.0f, LOGICAL_W, LOGICAL_H}, 0.0f, 0.008f, 0.012f, 0.022f, 0.98f * fade, 2.0f, t);
+    float cx = LOGICAL_W * 0.5f;
+    float ly = lerpf(280.0f, 210.0f, intro);
+    float sz = lerpf(70.0f, 118.0f, intro);
+    draw_seg(prog_seg, cx, ly, cx - sz, ly + sz * 1.45f, 7.0f, 0.14f, 0.72f, 0.98f, fade * intro, sweep);
+    draw_seg(prog_seg, cx, ly, cx + sz, ly + sz * 1.45f, 7.0f, 0.14f, 0.72f, 0.98f, fade * intro, sweep);
+    draw_seg(prog_seg, cx - sz * 0.42f, ly + sz * 0.95f, cx, ly + sz * 0.72f, 5.5f, 0.65f, 0.92f, 1.0f, fade * intro, sweep);
+    draw_seg(prog_seg, cx + sz * 0.42f, ly + sz * 0.95f, cx, ly + sz * 0.72f, 5.5f, 0.65f, 0.92f, 1.0f, fade * intro, sweep);
+    float ta = ease_out_cubic(clampf((t - 0.35f) / 0.75f, 0.0f, 1.0f)) * fade;
+    if (ta > 0.01f) {
+        draw_vec_str(prog_seg, "ARCH LINUX", cx, 468.0f, 62.0f, 92.0f, 24.0f, 6.5f, 0.80f, 0.94f, 1.0f, ta, sweep);
+        draw_vec_str(prog_seg, "BY RUDRA",   cx, 608.0f, 40.0f, 58.0f, 20.0f, 4.8f, 0.24f, 0.84f, 0.98f, ta * 0.95f, sweep);
+    }
+    float p = ease_out_cubic(clampf(t / 2.65f, 0.0f, 1.0f));
+    draw_box(prog_glass, (Rect){cx - 340.0f, 736.0f, 680.0f, 22.0f}, 11.0f, 0.16f, 0.26f, 0.44f, 0.45f * fade, 0.0f, t);
+    draw_box(prog_glass, (Rect){cx - 336.0f, 740.0f, 672.0f * p, 14.0f}, 7.0f, 0.18f, 0.82f, 1.0f, 0.92f * fade, 0.0f, t);
+}
+
 static GLuint compile_prog(const char *vs_src, const char *fs_src) {
     GLuint vs = glCreateShader(GL_VERTEX_SHADER);
     glShaderSource(vs, 1, &vs_src, NULL);
@@ -721,27 +812,56 @@ int main(int argc, char **argv) {
         if (fb_map[b] == MAP_FAILED) return 1;
     }
 
+    FILE *logf = fopen("/var/log/m21-liquid-os.log", "w");
+    drmSetMaster(kms_fd);
+    if (logf) { fprintf(logf, "DRM OK: %ux%u crtc=%u conn=%u\n", phys_w, phys_h, crtc_id, conn->connector_id); fflush(logf); }
+
     int gpu_fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
     if (gpu_fd < 0) gpu_fd = kms_fd;
     struct gbm_device *gbm = gbm_create_device(gpu_fd);
-    EGLDisplay edpy = eglGetDisplay((EGLNativeDisplayType)gbm);
-    eglInitialize(edpy, NULL, NULL);
+    EGLDisplay edpy = gbm ? eglGetDisplay((EGLNativeDisplayType)gbm) : EGL_NO_DISPLAY;
+    if (edpy == EGL_NO_DISPLAY || !eglInitialize(edpy, NULL, NULL)) {
+        if (logf) { fprintf(logf, "EGL init failed: 0x%x\n", eglGetError()); fclose(logf); }
+        return 1;
+    }
+    eglBindAPI(EGL_OPENGL_ES_API);
     const EGLint cfg_attr[] = {
-        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
         EGL_NONE
     };
-    EGLConfig ecfg; EGLint ncfg = 0;
-    eglChooseConfig(edpy, cfg_attr, &ecfg, 1, &ncfg);
-    const EGLint pbuf_attr[] = { EGL_WIDTH, (EGLint)phys_w, EGL_HEIGHT, (EGLint)phys_h, EGL_NONE };
-    EGLSurface esurf = eglCreatePbufferSurface(edpy, ecfg, pbuf_attr);
+    EGLConfig ecfg = NULL; EGLint ncfg = 0;
+    if (!eglChooseConfig(edpy, cfg_attr, &ecfg, 1, &ncfg) || ncfg < 1) {
+        if (logf) { fprintf(logf, "eglChooseConfig failed ncfg=%d err=0x%x\n", ncfg, eglGetError()); fclose(logf); }
+        return 1;
+    }
     const EGLint ctx_attr[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
     EGLContext ectx = eglCreateContext(edpy, ecfg, EGL_NO_CONTEXT, ctx_attr);
-    eglMakeCurrent(edpy, esurf, esurf, ectx);
+    struct gbm_surface *gsurf = gbm_surface_create(gbm, phys_w, phys_h, GBM_FORMAT_XRGB8888, GBM_BO_USE_RENDERING);
+    EGLSurface esurf = gsurf ? eglCreateWindowSurface(edpy, ecfg, (EGLNativeWindowType)gsurf, NULL) : EGL_NO_SURFACE;
+    bool use_fbo = false;
+    if (esurf == EGL_NO_SURFACE || !eglMakeCurrent(edpy, esurf, esurf, ectx)) {
+        if (!eglMakeCurrent(edpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ectx)) {
+            if (logf) { fprintf(logf, "eglMakeCurrent failed err=0x%x\n", eglGetError()); fclose(logf); }
+            return 1;
+        }
+        use_fbo = true;
+    }
+    if (use_fbo) {
+        GLuint fbo = 0, rbo = 0;
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glGenRenderbuffers(1, &rbo);
+        glBindRenderbuffer(GL_RENDERBUFFER, rbo);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, (GLsizei)phys_w, (GLsizei)phys_h);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rbo);
+    }
+    if (logf) { fprintf(logf, "EGL+GLES3 OK: renderer=%s fbo=%d\n", (const char*)glGetString(GL_RENDERER), (int)use_fbo); fclose(logf); }
 
     GLuint prog_wall = compile_prog(VS_QUAD, FS_WALLPAPER);
     GLuint prog_glass = compile_prog(VS_QUAD, FS_GLASS);
+    GLuint prog_seg = compile_prog(VS_QUAD, FS_SEG);
     const float quad[8] = { -1.0f,-1.0f, 1.0f,-1.0f, -1.0f,1.0f, 1.0f,1.0f };
     GLuint vbo = 0;
     glGenBuffers(1, &vbo);
@@ -1001,6 +1121,9 @@ int main(int argc, char **argv) {
             float rr = lerpf(24.0f, 150.0f, ease_out_cubic(st.ripple_t));
             float ra = (1.0f - st.ripple_t) * 0.42f;
             draw_box(prog_glass, (Rect){st.ripple_x - rr, st.ripple_y - rr, rr * 2.0f, rr * 2.0f}, rr, 0.62f, 0.86f, 1.0f, ra, 0.0f, elapsed);
+        }
+        if (elapsed < 3.5f) {
+            render_arch_rudra_boot(prog_glass, prog_seg, elapsed);
         }
         glFinish();
         glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
