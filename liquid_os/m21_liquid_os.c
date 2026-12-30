@@ -63,6 +63,7 @@ typedef struct {
     int icon_id;
     float r, g, b;
     bool running;
+    bool immersive_fs;
     float launch_t;
     Rect origin;
 } AppItem;
@@ -126,6 +127,10 @@ typedef struct {
     int sys_cpu_pct, sys_mem_used, sys_mem_tot, sys_temp_c, sys_batt_pct;
     uint64_t last_stat_ms;
     unsigned long long prev_idle, prev_total;
+    int win_drag_app;
+    bool win_drag_fs_mode;
+    uint64_t last_input_ms;
+    char pending_real_cmd[256];
 } ShellState;
 
 static volatile sig_atomic_t g_quit = 0;
@@ -350,6 +355,8 @@ static void init_state(ShellState *st) {
     st->active_desk = 0;
     st->hold_taskbar_app = -1;
     st->drag_app_idx = -1;
+    st->win_drag_app = -1;
+    st->last_input_ms = now_ms();
     st->wifi_on = true;
     st->agent_pct = 100;
     st->focused_app = APP_TERM;
@@ -361,10 +368,16 @@ static void init_state(ShellState *st) {
     term_init(st);
 }
 
+static Rect get_desk_shortcut_rect(int idx) {
+    int col = idx / 4;
+    int row = idx % 4;
+    float x = LOGICAL_W - 252.0f + (float)col * 116.0f;
+    float y = 220.0f + (float)row * 118.0f;
+    return (Rect){x, y, 92.0f, 92.0f};
+}
+
 static Rect get_appbar_icon_rect(int idx, float scroll) {
     float y = 24.0f + idx * 108.0f - scroll;
-    if (y + 92.0f > NOTCH_Y0 && y < NOTCH_Y1) y += (NOTCH_Y1 - NOTCH_Y0) + 18.0f;
-    else if (y >= NOTCH_Y1) y += (NOTCH_Y1 - NOTCH_Y0) + 18.0f;
     return (Rect){14.0f, y, 92.0f, 92.0f};
 }
 
@@ -398,6 +411,17 @@ static void add_new_desktop(ShellState *st) {
     clamp_switcher_camera(st);
 }
 
+static void delete_active_desktop(ShellState *st) {
+    if (st->desk_count <= 1) return;
+    int idx = st->active_desk;
+    for (int i = idx; i < st->desk_count - 1; i++) st->desks[i] = st->desks[i + 1];
+    st->desk_count--;
+    if (st->active_desk >= st->desk_count) st->active_desk = st->desk_count - 1;
+    st->sw_cam_x = (float)st->desks[st->active_desk].gx;
+    st->sw_cam_y = (float)st->desks[st->active_desk].gy;
+    clamp_switcher_camera(st);
+}
+
 static int desk_tile_count(const DesktopState *d) { return d->left_cnt + d->right_cnt; }
 
 static void desk_remove_app(DesktopState *d, int app_idx) {
@@ -421,7 +445,13 @@ static void desk_launch_app(ShellState *st, int app_idx, Rect origin) {
     st->apps[app_idx].origin = origin;
     st->apps[app_idx].launch_t = 0.0f;
     st->focused_app = app_idx;
+    st->apps[app_idx].immersive_fs = false;
     if (app_idx == APP_FILES) files_reload(st);
+    if (app_idx == APP_BROWSER && access("/usr/bin/chromium", X_OK) == 0 && access("/usr/bin/cage", X_OK) == 0) {
+        snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd),
+                 "WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 cage -s -- chromium --ozone-platform=wayland --force-device-scale-factor=1.5 --no-sandbox");
+        return;
+    }
     DesktopState *d = &st->desks[st->active_desk];
     desk_remove_app(d, app_idx);
     if (desk_tile_count(d) == 0) { d->left_apps[0] = app_idx; d->left_cnt = 1; }
@@ -650,6 +680,8 @@ static void handle_app_content_tap(ShellState *st, int app_id, Rect r, float x, 
 
 static void handle_tap(ShellState *st, float x, float y) {
     if (st->switcher_open) {
+        Rect minus_btn = {LOGICAL_W - 224.0f, 34.0f, 88.0f, 88.0f};
+        if (pt_in_rect(x, y, minus_btn)) { delete_active_desktop(st); return; }
         Rect plus_btn = {LOGICAL_W - 122.0f, 34.0f, 88.0f, 88.0f};
         if (pt_in_rect(x, y, plus_btn)) { add_new_desktop(st); return; }
         for (int d = 0; d < st->desk_count; d++) {
@@ -668,7 +700,7 @@ static void handle_tap(ShellState *st, float x, float y) {
         if (x >= LOGICAL_W - 130.0f) send_key_to_focused(st, '\n');
         return;
     }
-    if (st->appbar_open && x < APPBAR_W + 16.0f) {
+    if (st->appbar_open && x < APPBAR_W + 16.0f && !(y >= NOTCH_Y0 && y <= NOTCH_Y1)) {
         for (int i = 0; i < APP_COUNT; i++) {
             Rect r = get_appbar_icon_rect(i, st->appbar_scroll);
             if (r.y + r.h > 0.0f && r.y < LOGICAL_H && pt_in_rect(x, y, r)) {
@@ -699,7 +731,7 @@ static void handle_tap(ShellState *st, float x, float y) {
     int n = compute_tile_rects(d, st->vp_shift, apps, rects);
     for (int i = 0; i < n; i++) {
         Rect close_btn = {rects[i].x + rects[i].w - 68.0f, rects[i].y + 14.0f, 54.0f, 54.0f};
-        if (pt_in_rect(x, y, close_btn)) {
+        if (!st->apps[apps[i]].immersive_fs && pt_in_rect(x, y, close_btn)) {
             int rem = apps[i];
             desk_remove_app(d, rem);
             bool still = false;
@@ -715,13 +747,27 @@ static void handle_tap(ShellState *st, float x, float y) {
             return;
         }
     }
+    if (n == 0) {
+        for (int i = 0; i < APP_COUNT; i++) {
+            Rect sr = get_desk_shortcut_rect(i);
+            if (pt_in_rect(x, y, sr)) {
+                desk_launch_app(st, i, sr);
+                return;
+            }
+        }
+    }
 }
 
 /* ==================== GLSL SHADERS + SCISSOR BOOST ==================== */
+static float g_clip_y0 = 0.0f, g_clip_y1 = LOGICAL_H;
 static void set_logical_scissor(float rx, float ry, float rw, float rh, float pad) {
-    int sx = (int)floorf(PHYS_W - (ry + rh + pad));
+    float cy0 = ry - pad, cy1 = ry + rh + pad;
+    if (cy0 < g_clip_y0) cy0 = g_clip_y0;
+    if (cy1 > g_clip_y1) cy1 = g_clip_y1;
+    if (cy1 <= cy0) { glEnable(GL_SCISSOR_TEST); glScissor(0, 0, 0, 0); return; }
+    int sx = (int)floorf(PHYS_W - cy1);
     int sy = (int)floorf(rx - pad);
-    int ex = (int)ceilf(PHYS_W - (ry - pad));
+    int ex = (int)ceilf(PHYS_W - cy0);
     int ey = (int)ceilf(rx + rw + pad);
     if (sx < 0) sx = 0;
     if (sy < 0) sy = 0;
@@ -1052,17 +1098,19 @@ static void draw_vec_str_center(GLuint prog, const char *txt, float cx, float y,
 
 /* ==================== RENDER REAL APP CONTENTS ==================== */
 static void render_app_window(ShellState *st, GLuint prog_glass, GLuint prog_seg, int app_id, Rect r, float alpha) {
-    draw_box(prog_glass, r, 38.0f, 1.0f, 1.0f, 1.0f, 0.92f * alpha, 1.0f);
-    draw_vec_str_left(prog_seg, st->apps[app_id].name, r.x + 36.0f, r.y + 26.0f, 16.0f, 24.0f, 6.0f, 2.2f, 0.92f, 0.96f, 1.0f, alpha);
-
-    /* Big 44x44 Min / Max / Close buttons */
-    draw_box(prog_glass, (Rect){r.x + r.w - 178.0f, r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * alpha, 0.0f);
-    draw_box(prog_glass, (Rect){r.x + r.w - 122.0f, r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * alpha, 0.0f);
-    draw_box(prog_glass, (Rect){r.x + r.w - 66.0f,  r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * alpha, 0.0f);
-    draw_seg(prog_seg, r.x + r.w - 166.0f, r.y + 40.0f, r.x + r.w - 146.0f, r.y + 40.0f, 3.0f, 0.95f, 0.78f, 0.22f, alpha, -1.0f);
-    draw_seg(prog_seg, r.x + r.w - 108.0f, r.y + 32.0f, r.x + r.w - 92.0f,  r.y + 48.0f, 3.0f, 0.24f, 0.88f, 0.44f, alpha, -1.0f);
-    draw_seg(prog_seg, r.x + r.w - 54.0f,  r.y + 30.0f, r.x + r.w - 34.0f,  r.y + 50.0f, 3.0f, 0.96f, 0.28f, 0.30f, alpha, -1.0f);
-    draw_seg(prog_seg, r.x + r.w - 34.0f,  r.y + 30.0f, r.x + r.w - 54.0f,  r.y + 50.0f, 3.0f, 0.96f, 0.28f, 0.30f, alpha, -1.0f);
+    bool imm = st->apps[app_id].immersive_fs;
+    if (imm) r = (Rect){0.0f, 0.0f, LOGICAL_W, LOGICAL_H - st->vp_shift};
+    draw_box(prog_glass, r, imm ? 0.0f : 38.0f, 1.0f, 1.0f, 1.0f, 0.94f * alpha, 1.0f);
+    if (!imm) {
+        draw_vec_str_left(prog_seg, st->apps[app_id].name, r.x + 36.0f, r.y + 26.0f, 16.0f, 24.0f, 6.0f, 2.2f, 0.92f, 0.96f, 1.0f, alpha);
+        draw_box(prog_glass, (Rect){r.x + r.w - 178.0f, r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * alpha, 0.0f);
+        draw_box(prog_glass, (Rect){r.x + r.w - 122.0f, r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * alpha, 0.0f);
+        draw_box(prog_glass, (Rect){r.x + r.w - 66.0f,  r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * alpha, 0.0f);
+        draw_seg(prog_seg, r.x + r.w - 166.0f, r.y + 40.0f, r.x + r.w - 146.0f, r.y + 40.0f, 3.0f, 0.95f, 0.78f, 0.22f, alpha, -1.0f);
+        draw_seg(prog_seg, r.x + r.w - 108.0f, r.y + 32.0f, r.x + r.w - 92.0f,  r.y + 48.0f, 3.0f, 0.24f, 0.88f, 0.44f, alpha, -1.0f);
+        draw_seg(prog_seg, r.x + r.w - 54.0f,  r.y + 30.0f, r.x + r.w - 34.0f,  r.y + 50.0f, 3.0f, 0.96f, 0.28f, 0.30f, alpha, -1.0f);
+        draw_seg(prog_seg, r.x + r.w - 34.0f,  r.y + 30.0f, r.x + r.w - 54.0f,  r.y + 50.0f, 3.0f, 0.96f, 0.28f, 0.30f, alpha, -1.0f);
+    }
 
     if (alpha < 0.75f) return;
 
@@ -1316,6 +1364,14 @@ int main(int argc, char **argv) {
         float elapsed = (float)(frame_start - t0) * 0.001f;
         prev_ms = frame_start;
 
+        if (st.pending_real_cmd[0]) {
+            drmDropMaster(kms_fd);
+            int rc = system(st.pending_real_cmd);
+            (void)rc;
+            drmSetMaster(kms_fd);
+            st.pending_real_cmd[0] = '\0';
+            st.last_input_ms = now_ms();
+        }
         term_poll(&st);
         update_sys_stats(&st, frame_start);
 
@@ -1345,9 +1401,22 @@ int main(int argc, char **argv) {
                     if (ev.code == ABS_MT_POSITION_Y || ev.code == ABS_Y) raw_y = ev.value;
                     st.tx = ((float)raw_y / (float)max_y) * LOGICAL_W;
                     st.ty = (1.0f - (float)raw_x / (float)max_x) * LOGICAL_H;
-                    st.cur_x = st.tx; st.cur_y = st.ty; st.cur_vis = true;
+                    st.cur_x = st.tx; st.cur_y = st.ty; st.cur_vis = true; st.last_input_ms = frame_start;
                     if (st.touch_down) {
-                        if (st.drag_split_active) {
+                        if (st.win_drag_app >= 0) {
+                            if (!st.win_drag_fs_mode && st.ty < 56.0f && (st.td_y - st.ty) > 22.0f) {
+                                int aidx = st.win_drag_app;
+                                st.apps[aidx].immersive_fs = true;
+                                DesktopState *dd = &st.desks[st.active_desk];
+                                dd->left_apps[0] = aidx; dd->left_cnt = 1; dd->right_cnt = 0;
+                                st.edge_consumed = true; st.win_drag_app = -1;
+                            } else if (st.win_drag_fs_mode && (st.ty - st.td_y) > 68.0f) {
+                                int aidx = st.win_drag_app;
+                                st.apps[aidx].immersive_fs = false;
+                                desk_remove_app(&st.desks[st.active_desk], aidx);
+                                st.edge_consumed = true; st.win_drag_app = -1;
+                            }
+                        } else if (st.drag_split_active) {
                             st.drag_x = st.tx; st.drag_y = st.ty;
                             st.hover_side = (st.tx < LOGICAL_W * 0.5f) ? 0 : 1;
                             st.hover_slot = (st.ty < (LOGICAL_H - st.vp_shift) * 0.5f) ? 0 : 1;
@@ -1378,7 +1447,20 @@ int main(int argc, char **argv) {
                         st.td_ms = frame_start;
                         st.edge_consumed = false;
                         st.sw_dragged = false;
+                        st.last_input_ms = frame_start;
                         st.hold_taskbar_app = find_taskbar_app_at(&st, st.tx, st.ty);
+                        st.win_drag_app = -1; st.win_drag_fs_mode = false;
+                        if (!st.switcher_open && !st.kbd_open && st.hold_taskbar_app < 0) {
+                            int wapps[4]; Rect wrects[4];
+                            int wn = compute_tile_rects(&st.desks[st.active_desk], st.vp_shift, wapps, wrects);
+                            for (int wi = 0; wi < wn; wi++) {
+                                if (st.apps[wapps[wi]].immersive_fs && st.ty < 84.0f) {
+                                    st.win_drag_app = wapps[wi]; st.win_drag_fs_mode = true; break;
+                                } else if (!st.apps[wapps[wi]].immersive_fs && st.tx >= wrects[wi].x && st.tx <= wrects[wi].x + wrects[wi].w - 190.0f && st.ty >= wrects[wi].y && st.ty <= wrects[wi].y + 84.0f) {
+                                    st.win_drag_app = wapps[wi]; st.win_drag_fs_mode = false; break;
+                                }
+                            }
+                        }
                     } else if (ev.value == 0) {
                         if (st.drag_split_active) {
                             desk_drop_split(&st, st.drag_app_idx, st.hover_side, st.hover_slot);
@@ -1386,7 +1468,7 @@ int main(int argc, char **argv) {
                         } else if (!st.edge_consumed && !st.sw_dragged && hypotf(st.tx - st.td_x, st.ty - st.td_y) < 26.0f) {
                             handle_tap(&st, st.tx, st.ty);
                         }
-                        st.touch_down = false; st.hold_taskbar_app = -1;
+                        st.touch_down = false; st.hold_taskbar_app = -1; st.win_drag_app = -1; st.last_input_ms = frame_start;
                     }
                 }
             }
@@ -1397,7 +1479,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        float sp = clampf(dt * 12.0f, 0.0f, 1.0f);
+        float sp = clampf(dt * 18.0f, 0.0f, 1.0f);
         st.vp_shift = lerpf(st.vp_shift, st.taskbar_open ? TASKBAR_H : 0.0f, sp);
         st.appbar_anim = lerpf(st.appbar_anim, st.appbar_open ? 1.0f : 0.0f, sp);
         st.taskbar_anim = lerpf(st.taskbar_anim, st.taskbar_open ? 1.0f : 0.0f, sp);
@@ -1408,7 +1490,7 @@ int main(int argc, char **argv) {
         st.split_overlay_anim = lerpf(st.split_overlay_anim, st.drag_split_active ? 1.0f : 0.0f, sp);
         for (int i = 0; i < APP_COUNT; i++) {
             if (st.apps[i].running && st.apps[i].launch_t < 1.0f)
-                st.apps[i].launch_t = clampf(st.apps[i].launch_t + dt * 4.2f, 0.0f, 1.0f);
+                st.apps[i].launch_t = clampf(st.apps[i].launch_t + dt * 6.5f, 0.0f, 1.0f);
         }
 
         glDisable(GL_SCISSOR_TEST);
@@ -1421,6 +1503,14 @@ int main(int argc, char **argv) {
             DesktopState *d = &st.desks[st.active_desk];
             int apps[4]; Rect rects[4];
             int n = compute_tile_rects(d, st.vp_shift, apps, rects);
+            if (n == 0) {
+                float da = 1.0f - st.sw_morph;
+                for (int i = 0; i < APP_COUNT; i++) {
+                    Rect sr = get_desk_shortcut_rect(i);
+                    draw_box(prog_glass, sr, 26.0f, 1.0f, 1.0f, 1.0f, 0.96f * da, 0.0f);
+                    draw_app_icon(prog_seg, prog_glass, i, sr, da);
+                }
+            }
             for (int i = 0; i < n; i++) {
                 AppItem *a = &st.apps[apps[i]];
                 float e = ease_out_cubic(a->launch_t);
@@ -1470,6 +1560,9 @@ int main(int argc, char **argv) {
                 char dlbl[16]; snprintf(dlbl, sizeof(dlbl), "DESK %d", d + 1);
                 draw_vec_str_center(prog_seg, dlbl, cx, cy - 18.0f, 22.0f, 34.0f, 8.0f, 3.0f, 0.94f, 0.98f, 1.0f, st.sw_morph, -1.0f);
             }
+            Rect mb = {LOGICAL_W - 224.0f, 34.0f, 88.0f, 88.0f};
+            draw_box(prog_glass, mb, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.sw_morph, 0.0f);
+            draw_vec_glyph(prog_seg, '-', mb.x + 22.0f, mb.y + 22.0f, 44.0f, 44.0f, 4.5f, 0.98f, 0.36f, 0.36f, st.sw_morph, -1.0f);
             Rect pb = {LOGICAL_W - 122.0f, 34.0f, 88.0f, 88.0f};
             draw_box(prog_glass, pb, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.sw_morph, 0.0f);
             draw_vec_glyph(prog_seg, '+', pb.x + 22.0f, pb.y + 22.0f, 44.0f, 44.0f, 4.5f, 0.96f, 0.98f, 1.0f, st.sw_morph, -1.0f);
@@ -1477,13 +1570,18 @@ int main(int argc, char **argv) {
 
         if (st.appbar_anim > 0.01f) {
             float ox = lerpf(-APPBAR_W - 24.0f, 0.0f, st.appbar_anim);
-            for (int i = 0; i < APP_COUNT; i++) {
-                Rect r = get_appbar_icon_rect(i, st.appbar_scroll);
-                if (r.y + r.h < 0.0f || r.y > LOGICAL_H) continue;
-                r.x += ox;
-                draw_box(prog_glass, r, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.appbar_anim, 0.0f);
-                draw_app_icon(prog_seg, prog_glass, i, r, st.appbar_anim);
+            const float bands[2][2] = { {0.0f, NOTCH_Y0}, {NOTCH_Y1, LOGICAL_H} };
+            for (int b = 0; b < 2; b++) {
+                g_clip_y0 = bands[b][0]; g_clip_y1 = bands[b][1];
+                for (int i = 0; i < APP_COUNT; i++) {
+                    Rect r = get_appbar_icon_rect(i, st.appbar_scroll);
+                    if (r.y + r.h < g_clip_y0 || r.y > g_clip_y1) continue;
+                    r.x += ox;
+                    draw_box(prog_glass, r, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.appbar_anim, 0.0f);
+                    draw_app_icon(prog_seg, prog_glass, i, r, st.appbar_anim);
+                }
             }
+            g_clip_y0 = 0.0f; g_clip_y1 = LOGICAL_H;
         }
 
         if (st.agent_anim > 0.01f) {
@@ -1575,7 +1673,9 @@ int main(int argc, char **argv) {
         cur_fb ^= 1;
 
         uint64_t spent = now_ms() - frame_start;
-        if (spent < 16) usleep((useconds_t)((16 - spent) * 1000));
+        bool hot = st.touch_down || elapsed < 3.0f || pwr_held || (frame_start - st.last_input_ms < 1500);
+        uint64_t target = hot ? 14 : 45;
+        if (spent < target) usleep((useconds_t)((target - spent) * 1000));
     }
 
     for (int b = 0; b < 2; b++) munmap(fb_map[b], fb_size[b]);
