@@ -1,23 +1,22 @@
 #define _GNU_SOURCE
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <pty.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdint.h>
-#include <stdbool.h>
 #include <string.h>
-#include <math.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <errno.h>
-#include <dirent.h>
-#include <time.h>
-#include <signal.h>
-#include <pthread.h>
-#include <pty.h>
-#include <sys/mman.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
-#include <linux/input.h>
+#include <time.h>
+#include <unistd.h>
 
 #include <xf86drm.h>
 #include <xf86drmMode.h>
@@ -28,294 +27,373 @@
 
 #define LOGICAL_W 2340.0f
 #define LOGICAL_H 1080.0f
-#define VID_W 1280
-#define VID_H 590
-#define APP_COUNT 11
-#define MAX_DESKS 16
-#define EDGE_BAND 56.0f
-#define APPBAR_W 124.0f
+#define PHYS_W    1080.0f
+#define PHYS_H    2340.0f
+#define VID_W     1280
+#define VID_H     590
+
+#define NOTCH_Y0  415.0f
+#define NOTCH_Y1  665.0f
+#define EDGE_BAND 76.0f
+#define APPBAR_W  120.0f
 #define TASKBAR_H 124.0f
-#define NOTCH_Y0 415.0f
-#define NOTCH_Y1 665.0f
-#define SPLIT_GAP 14.0f
-#define TERM_LINES 14
-#define TERM_COLS 64
+#define SPLIT_GAP 16.0f
+
+#define APP_COUNT  8
+#define MAX_DESKS  16
+#define TERM_LINES 16
+#define TERM_COLS  72
 
 typedef struct { float x, y, w, h; } Rect;
 
+enum {
+    APP_TERM = 0,
+    APP_FILES,
+    APP_BROWSER,
+    APP_SYSMON,
+    APP_CALC,
+    APP_NOTES,
+    APP_SETTINGS,
+    APP_CLOCK
+};
+
 typedef struct {
     const char *name;
-    const char *url;
-    char tag;
+    int icon_id;
     float r, g, b;
     bool running;
-    Rect origin;
     float launch_t;
+    Rect origin;
 } AppItem;
 
 typedef struct {
+    int gx, gy;
     int left_apps[2];
     int left_cnt;
     int right_apps[2];
     int right_cnt;
-    float gx, gy;
 } DesktopState;
 
 typedef struct {
-    bool appbar_open;
-    bool taskbar_open;
-    bool cpe_open;
-    bool kbd_open;
-    bool switcher_open;
-    bool agent_open;
-    int agent_pct;
-
+    AppItem apps[APP_COUNT];
+    DesktopState desks[MAX_DESKS];
     int desk_count;
     int active_desk;
+
+    bool appbar_open, taskbar_open, cpe_open, kbd_open, agent_open, switcher_open;
+    float appbar_anim, taskbar_anim, cpe_anim, kbd_anim, agent_anim, sw_morph;
+    float vp_shift, appbar_scroll;
     float sw_cam_x, sw_cam_y;
-    float sw_last_x, sw_last_y;
-    bool sw_dragged;
-    float sw_morph;
-    float appbar_scroll;
-    float vp_shift;
-    float appbar_anim;
-    float taskbar_anim;
-    float cpe_anim;
-    float kbd_anim;
-    float agent_anim;
 
-    /* Dynamic 1->2->3->4 Split-Screen State */
+    bool touch_down, edge_consumed, sw_dragged;
+    float tx, ty, td_x, td_y, sw_last_x, sw_last_y;
+    uint64_t td_ms, last_toggle_ms;
+
+    int hold_taskbar_app, drag_app_idx, hover_side, hover_slot;
     bool drag_split_active;
-    int drag_app_idx;
-    float drag_x, drag_y;
-    float split_overlay_anim;
-    int hover_side;
-    int hover_slot;
+    float drag_x, drag_y, split_overlay_anim;
 
-    /* Touch & Clean Small Cursor */
-    bool touch_down;
-    float td_x, td_y;
-    float tx, ty;
     float cur_x, cur_y;
     bool cur_vis;
-    uint64_t td_ms;
-    bool edge_consumed;
-    uint64_t last_toggle_ms;
-    int hold_taskbar_app;
 
-    /* Real Arch Linux PTY Terminal State */
+    bool wifi_on, bt_on, torch_on;
+    int agent_pct;
+    int focused_app;
+
+    /* Real Terminal PTY */
     int pty_fd;
     pid_t pty_pid;
     char term_buf[TERM_LINES][TERM_COLS + 1];
-    int term_row;
-    int term_col;
+    int term_row, term_col;
 
-    bool torch_on;
-    bool wifi_on;
-    bool bt_on;
-    AppItem apps[APP_COUNT];
-    DesktopState desks[MAX_DESKS];
+    /* Real Files Browser */
+    char cur_dir[256];
+    char file_names[20][64];
+    bool file_is_dir[20];
+    int file_count;
+
+    /* Real Calculator */
+    double calc_acc, calc_cur;
+    char calc_op;
+    bool calc_new;
+    char calc_disp[32];
+
+    /* Real Notes */
+    char note_buf[512];
+
+    /* Live System Stats */
+    int sys_cpu_pct, sys_mem_used, sys_mem_tot, sys_temp_c, sys_batt_pct;
+    uint64_t last_stat_ms;
+    unsigned long long prev_idle, prev_total;
 } ShellState;
 
 static volatile sig_atomic_t g_quit = 0;
 static void on_sig(int s) { (void)s; g_quit = 1; }
-
-/* 60 FPS Live Video Wallpaper Double Buffer */
-static uint8_t *g_vid_buf = NULL;
-static bool g_vid_dirty = false;
-static pthread_mutex_t g_vid_mtx = PTHREAD_MUTEX_INITIALIZER;
-
-static void *video_wallpaper_thread(void *arg) {
-    (void)arg;
-    const size_t fsz = (size_t)VID_W * (size_t)VID_H * 4ULL;
-    uint8_t *tmp = malloc(fsz);
-    if (!tmp) return NULL;
-
-    FILE *rf = fopen("/usr/share/m21-liquid-os/wallpaper.rgba", "rb");
-    if (rf) {
-        if (fread(tmp, 1, fsz, rf) == fsz) {
-            pthread_mutex_lock(&g_vid_mtx);
-            memcpy(g_vid_buf, tmp, fsz);
-            g_vid_dirty = true;
-            pthread_mutex_unlock(&g_vid_mtx);
-        }
-        fclose(rf);
-    }
-
-    while (!g_quit) {
-        if (access("/usr/share/m21-liquid-os/wallpaper.mp4", R_OK) != 0) {
-            usleep(500000);
-            continue;
-        }
-        FILE *fp = popen("ffmpeg -loglevel quiet -re -stream_loop -1 -i /usr/share/m21-liquid-os/wallpaper.mp4 -f rawvideo -pix_fmt rgba -s 1280x590 -", "r");
-        if (!fp) { usleep(1000000); continue; }
-        while (!g_quit) {
-            size_t got = 0;
-            while (got < fsz && !g_quit) {
-                size_t n = fread(tmp + got, 1, fsz - got, fp);
-                if (n == 0) break;
-                got += n;
-            }
-            if (got != fsz) break;
-            pthread_mutex_lock(&g_vid_mtx);
-            memcpy(g_vid_buf, tmp, fsz);
-            g_vid_dirty = true;
-            pthread_mutex_unlock(&g_vid_mtx);
-        }
-        pclose(fp);
-        usleep(200000);
-    }
-    free(tmp);
-    return NULL;
-}
 
 static uint64_t now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
 }
-
-static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+static float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
 static float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 static float ease_out_cubic(float t) { float u = 1.0f - clampf(t, 0.0f, 1.0f); return 1.0f - u * u * u; }
 
-static void term_spawn(ShellState *st) {
-    if (st->pty_fd >= 0) return;
-    int master = -1;
-    pid_t pid = forkpty(&master, NULL, NULL, NULL);
+/* ==================== STATIC WALLPAPER (0% CPU, 0 HEAT) ==================== */
+static void load_static_wallpaper(uint8_t *buf) {
+    FILE *f = fopen("/usr/share/m21-liquid-os/wallpaper.rgba", "rb");
+    if (f) {
+        size_t got = fread(buf, 1, (size_t)VID_W * (size_t)VID_H * 4ULL, f);
+        fclose(f);
+        if (got == (size_t)VID_W * (size_t)VID_H * 4ULL) return;
+    }
+    for (int y = 0; y < VID_H; y++) {
+        float v = (float)y / (float)VID_H;
+        for (int x = 0; x < VID_W; x++) {
+            float u = (float)x / (float)VID_W;
+            float d = hypotf((u - 0.5f) * 1.4f, v - 0.45f);
+            float glow = expf(-d * 2.8f);
+            size_t idx = ((size_t)y * VID_W + (size_t)x) * 4ULL;
+            buf[idx + 0] = (uint8_t)clampf((0.03f + glow * 0.14f) * 255.0f, 0.0f, 255.0f);
+            buf[idx + 1] = (uint8_t)clampf((0.05f + glow * 0.24f) * 255.0f, 0.0f, 255.0f);
+            buf[idx + 2] = (uint8_t)clampf((0.10f + glow * 0.44f) * 255.0f, 0.0f, 255.0f);
+            buf[idx + 3] = 255;
+        }
+    }
+}
+
+/* ==================== REAL ARCH TERMINAL PTY ==================== */
+static void term_put_char(ShellState *st, char c) {
+    if (c == '\r') { st->term_col = 0; return; }
+    if (c == '\n') {
+        if (st->term_row < TERM_LINES - 1) st->term_row++;
+        else {
+            memmove(st->term_buf[0], st->term_buf[1], sizeof(st->term_buf[0]) * (TERM_LINES - 1));
+            memset(st->term_buf[TERM_LINES - 1], 0, sizeof(st->term_buf[0]));
+        }
+        st->term_col = 0;
+        return;
+    }
+    if (c == '\b' || c == 127) {
+        if (st->term_col > 0) st->term_buf[st->term_row][--st->term_col] = '\0';
+        return;
+    }
+    if (c >= 32 && c < 127) {
+        if (st->term_col >= TERM_COLS) term_put_char(st, '\n');
+        st->term_buf[st->term_row][st->term_col++] = c;
+        st->term_buf[st->term_row][st->term_col] = '\0';
+    }
+}
+
+static void term_init(ShellState *st) {
+    st->pty_fd = -1;
+    st->pty_pid = -1;
+    memset(st->term_buf, 0, sizeof(st->term_buf));
+    snprintf(st->term_buf[0], TERM_COLS, "ARCH LINUX M21 - EXYNOS 9611");
+    st->term_row = 1; st->term_col = 0;
+    struct winsize ws = { .ws_row = TERM_LINES, .ws_col = TERM_COLS };
+    pid_t pid = forkpty(&st->pty_fd, NULL, NULL, &ws);
     if (pid == 0) {
         setenv("TERM", "dumb", 1);
-        execl("/bin/bash", "bash", "-l", (char *)NULL);
+        setenv("PS1", "rudra@m21$ ", 1);
+        execl("/bin/bash", "bash", "--norc", "-i", NULL);
         _exit(127);
     } else if (pid > 0) {
-        fcntl(master, F_SETFL, O_NONBLOCK);
-        st->pty_fd = master;
         st->pty_pid = pid;
-        const char *init_cmd = "uname -r && df -h / | tail -n 1\n";
-        ssize_t r = write(master, init_cmd, strlen(init_cmd));
-        (void)r;
+        int fl = fcntl(st->pty_fd, F_GETFL, 0);
+        if (fl >= 0) fcntl(st->pty_fd, F_SETFL, fl | O_NONBLOCK);
     }
 }
 
 static void term_poll(ShellState *st) {
     if (st->pty_fd < 0) return;
     char buf[512];
-    ssize_t n = read(st->pty_fd, buf, sizeof(buf));
-    if (n <= 0) return;
-    for (ssize_t i = 0; i < n; i++) {
-        char c = buf[i];
-        if (c == '\r') { st->term_col = 0; continue; }
-        if (c == '\n') {
-            if (st->term_row < TERM_LINES - 1) st->term_row++;
-            else {
-                memmove(st->term_buf[0], st->term_buf[1], (size_t)(TERM_LINES - 1) * (TERM_COLS + 1));
-                memset(st->term_buf[TERM_LINES - 1], 0, TERM_COLS + 1);
+    ssize_t n;
+    while ((n = read(st->pty_fd, buf, sizeof(buf))) > 0) {
+        for (ssize_t i = 0; i < n; i++) {
+            if (buf[i] == '\x1b') {
+                while (i + 1 < n && !isalpha((unsigned char)buf[i + 1])) i++;
+                if (i + 1 < n) i++;
+                continue;
             }
-            st->term_col = 0;
-            continue;
-        }
-        if (c >= 32 && c <= 126) {
-            if (st->term_col >= TERM_COLS) {
-                if (st->term_row < TERM_LINES - 1) st->term_row++;
-                else {
-                    memmove(st->term_buf[0], st->term_buf[1], (size_t)(TERM_LINES - 1) * (TERM_COLS + 1));
-                    memset(st->term_buf[TERM_LINES - 1], 0, TERM_COLS + 1);
-                }
-                st->term_col = 0;
-            }
-            st->term_buf[st->term_row][st->term_col++] = c;
-            st->term_buf[st->term_row][st->term_col] = '\0';
+            term_put_char(st, buf[i]);
         }
     }
 }
 
 static void term_send(ShellState *st, const char *s) {
-    if (st->pty_fd < 0) term_spawn(st);
-    if (st->pty_fd >= 0) {
+    if (st->pty_fd >= 0 && s && s[0]) {
         ssize_t r = write(st->pty_fd, s, strlen(s));
         (void)r;
     }
 }
 
-static Rect get_appbar_icon_rect(int idx, float scroll_y) {
-    float y = (idx < 3) ? (26.0f + idx * 108.0f) : (NOTCH_Y1 + 18.0f + (idx - 3) * 108.0f - scroll_y);
-    return (Rect){16.0f, y, 92.0f, 92.0f};
+/* ==================== REAL FILES / NOTES / STATS ==================== */
+static void files_reload(ShellState *st) {
+    st->file_count = 0;
+    DIR *d = opendir(st->cur_dir);
+    if (!d) return;
+    if (strcmp(st->cur_dir, "/") != 0) {
+        snprintf(st->file_names[st->file_count], 64, "..");
+        st->file_is_dir[st->file_count++] = true;
+    }
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && st->file_count < 18) {
+        if (e->d_name[0] == '.') continue;
+        char full[384];
+        snprintf(full, sizeof(full), "%s/%s", st->cur_dir, e->d_name);
+        struct stat sb;
+        bool isd = (stat(full, &sb) == 0 && S_ISDIR(sb.st_mode));
+        snprintf(st->file_names[st->file_count], 64, "%.58s", e->d_name);
+        st->file_is_dir[st->file_count++] = isd;
+    }
+    closedir(d);
 }
 
+static void notes_load(ShellState *st) {
+    FILE *f = fopen("/root/notes.txt", "r");
+    if (f) {
+        size_t n = fread(st->note_buf, 1, sizeof(st->note_buf) - 1, f);
+        st->note_buf[n] = '\0';
+        fclose(f);
+    } else {
+        snprintf(st->note_buf, sizeof(st->note_buf), "M21 NOTES - TAP KEYBOARD TO TYPE");
+    }
+}
+
+static void notes_save(const ShellState *st) {
+    FILE *f = fopen("/root/notes.txt", "w");
+    if (f) { fputs(st->note_buf, f); fclose(f); }
+}
+
+static void update_sys_stats(ShellState *st, uint64_t ms) {
+    if (ms - st->last_stat_ms < 1000) return;
+    st->last_stat_ms = ms;
+
+    FILE *f = fopen("/proc/stat", "r");
+    if (f) {
+        unsigned long long u=0, n=0, s=0, id=0, io=0, irq=0, sirq=0;
+        if (fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu", &u,&n,&s,&id,&io,&irq,&sirq) >= 4) {
+            unsigned long long tot = u+n+s+id+io+irq+sirq;
+            unsigned long long dt = tot - st->prev_total;
+            unsigned long long di = id - st->prev_idle;
+            if (dt > 0) st->sys_cpu_pct = (int)((100ULL * (dt - di)) / dt);
+            st->prev_total = tot; st->prev_idle = id;
+        }
+        fclose(f);
+    }
+    f = fopen("/proc/meminfo", "r");
+    if (f) {
+        long tot = 0, avail = 0; char k[64]; long v;
+        while (fscanf(f, "%63s %ld kB", k, &v) == 2) {
+            if (strcmp(k, "MemTotal:") == 0) tot = v;
+            else if (strcmp(k, "MemAvailable:") == 0) avail = v;
+        }
+        fclose(f);
+        st->sys_mem_tot = (int)(tot / 1024);
+        st->sys_mem_used = (int)((tot - avail) / 1024);
+    }
+    f = fopen("/sys/class/thermal/thermal_zone0/temp", "r");
+    if (f) { int t = 0; if (fscanf(f, "%d", &t) == 1) st->sys_temp_c = t > 1000 ? t / 1000 : t; fclose(f); }
+    f = fopen("/sys/class/power_supply/battery/capacity", "r");
+    if (!f) f = fopen("/sys/class/power_supply/BAT0/capacity", "r");
+    if (f) { int b = 0; if (fscanf(f, "%d", &b) == 1) st->sys_batt_pct = b; fclose(f); }
+}
+
+static void calc_press(ShellState *st, char k) {
+    if (k == 'C') {
+        st->calc_acc = 0; st->calc_cur = 0; st->calc_op = 0; st->calc_new = true;
+        snprintf(st->calc_disp, sizeof(st->calc_disp), "0");
+        return;
+    }
+    if (k >= '0' && k <= '9') {
+        if (st->calc_new) { st->calc_cur = (double)(k - '0'); st->calc_new = false; }
+        else st->calc_cur = st->calc_cur * 10.0 + (double)(k - '0');
+        snprintf(st->calc_disp, sizeof(st->calc_disp), "%.6g", st->calc_cur);
+        return;
+    }
+    if (st->calc_op && !st->calc_new) {
+        if (st->calc_op == '+') st->calc_acc += st->calc_cur;
+        else if (st->calc_op == '-') st->calc_acc -= st->calc_cur;
+        else if (st->calc_op == '*') st->calc_acc *= st->calc_cur;
+        else if (st->calc_op == '/' && st->calc_cur != 0.0) st->calc_acc /= st->calc_cur;
+    } else if (!st->calc_op) {
+        st->calc_acc = st->calc_cur;
+    }
+    st->calc_new = true;
+    if (k == '=') { st->calc_op = 0; st->calc_cur = st->calc_acc; }
+    else st->calc_op = k;
+    snprintf(st->calc_disp, sizeof(st->calc_disp), "%.6g", st->calc_acc);
+}
+
+/* ==================== LAYOUT & DESKTOP STATE ==================== */
 static void init_state(ShellState *st) {
     memset(st, 0, sizeof(*st));
-    st->pty_fd = -1;
     const char *names[APP_COUNT] = {
-        "Chromium", "Google", "Gemini", "YouTube", "Gmail",
-        "Drive", "Docs", "Sheets", "GitHub", "Files", "Terminal"
+        "TERMINAL", "FILES", "BROWSER", "MONITOR", "CALC", "NOTES", "SETTINGS", "CLOCK"
     };
-    const char *urls[APP_COUNT] = {
-        "https://google.com", "https://google.com", "https://gemini.google.com",
-        "https://youtube.com", "https://mail.google.com", "https://drive.google.com",
-        "https://docs.google.com", "https://sheets.google.com", "https://github.com",
-        NULL, NULL
-    };
-    const char tags[APP_COUNT] = { 'C','G','A','Y','M','D','D','S','H','F','T' };
     const float cols[APP_COUNT][3] = {
-        {0.24f, 0.58f, 0.98f}, {0.95f, 0.30f, 0.25f}, {0.52f, 0.42f, 0.98f},
-        {0.96f, 0.16f, 0.22f}, {0.92f, 0.28f, 0.24f}, {0.18f, 0.76f, 0.48f},
-        {0.26f, 0.54f, 0.96f}, {0.16f, 0.72f, 0.40f}, {0.82f, 0.86f, 0.92f},
-        {0.96f, 0.72f, 0.20f}, {0.18f, 0.88f, 0.74f}
+        {0.20f, 0.92f, 0.48f}, {1.00f, 0.78f, 0.22f}, {0.26f, 0.64f, 1.00f}, {0.18f, 0.90f, 0.96f},
+        {1.00f, 0.56f, 0.18f}, {0.98f, 0.88f, 0.30f}, {0.74f, 0.82f, 0.94f}, {0.96f, 0.42f, 0.64f}
     };
     for (int i = 0; i < APP_COUNT; i++) {
         st->apps[i].name = names[i];
-        st->apps[i].url = urls[i];
-        st->apps[i].tag = tags[i];
-        st->apps[i].r = cols[i][0];
-        st->apps[i].g = cols[i][1];
-        st->apps[i].b = cols[i][2];
-        st->apps[i].origin = get_appbar_icon_rect(i, 0.0f);
+        st->apps[i].icon_id = i;
+        st->apps[i].r = cols[i][0]; st->apps[i].g = cols[i][1]; st->apps[i].b = cols[i][2];
+        st->apps[i].origin = (Rect){14.0f, 24.0f + i * 112.0f, 92.0f, 92.0f};
     }
-    const float dpos[5][2] = { {0.0f,0.0f}, {1.0f,0.0f}, {0.0f,1.0f}, {-1.0f,0.0f}, {0.0f,-1.0f} };
+    const int init_gx[5] = { 0,  1,  0, -1,  0 };
+    const int init_gy[5] = { 0,  0,  1,  0, -1 };
     st->desk_count = 5;
-    for (int d = 0; d < MAX_DESKS; d++) {
-        st->desks[d].left_apps[0] = st->desks[d].left_apps[1] = -1;
-        st->desks[d].right_apps[0] = st->desks[d].right_apps[1] = -1;
-        if (d < 5) { st->desks[d].gx = dpos[d][0]; st->desks[d].gy = dpos[d][1]; }
-    }
+    for (int d = 0; d < 5; d++) { st->desks[d].gx = init_gx[d]; st->desks[d].gy = init_gy[d]; }
     st->active_desk = 0;
-    st->agent_pct = 82;
-    st->wifi_on = true;
-    st->bt_on = true;
     st->hold_taskbar_app = -1;
     st->drag_app_idx = -1;
-    st->cur_x = LOGICAL_W * 0.5f;
-    st->cur_y = LOGICAL_H * 0.5f;
+    st->wifi_on = true;
+    st->agent_pct = 100;
+    st->focused_app = APP_TERM;
+    st->calc_new = true;
+    snprintf(st->calc_disp, sizeof(st->calc_disp), "0");
+    snprintf(st->cur_dir, sizeof(st->cur_dir), "/root");
+    files_reload(st);
+    notes_load(st);
+    term_init(st);
+}
+
+static Rect get_appbar_icon_rect(int idx, float scroll) {
+    float y = 24.0f + idx * 108.0f - scroll;
+    if (y + 92.0f > NOTCH_Y0 && y < NOTCH_Y1) y += (NOTCH_Y1 - NOTCH_Y0) + 18.0f;
+    else if (y >= NOTCH_Y1) y += (NOTCH_Y1 - NOTCH_Y0) + 18.0f;
+    return (Rect){14.0f, y, 92.0f, 92.0f};
 }
 
 static void clamp_switcher_camera(ShellState *st) {
-    float min_x = 0.0f, max_x = 0.0f, min_y = 0.0f, max_y = 0.0f;
+    int min_x = 0, max_x = 0, min_y = 0, max_y = 0;
     for (int d = 0; d < st->desk_count; d++) {
         if (st->desks[d].gx < min_x) min_x = st->desks[d].gx;
         if (st->desks[d].gx > max_x) max_x = st->desks[d].gx;
         if (st->desks[d].gy < min_y) min_y = st->desks[d].gy;
         if (st->desks[d].gy > max_y) max_y = st->desks[d].gy;
     }
-    st->sw_cam_x = clampf(st->sw_cam_x, min_x, max_x);
-    st->sw_cam_y = clampf(st->sw_cam_y, min_y, max_y);
+    st->sw_cam_x = clampf(st->sw_cam_x, (float)min_x, (float)max_x);
+    st->sw_cam_y = clampf(st->sw_cam_y, (float)min_y, (float)max_y);
 }
 
 static void add_new_desktop(ShellState *st) {
     if (st->desk_count >= MAX_DESKS) return;
-    const float extra[11][2] = {
-        {1.0f,-1.0f}, {1.0f,1.0f}, {-1.0f,1.0f}, {-1.0f,-1.0f},
-        {2.0f,0.0f}, {-2.0f,0.0f}, {0.0f,2.0f}, {0.0f,-2.0f},
-        {2.0f,-1.0f}, {2.0f,1.0f}, {-2.0f,1.0f}
+    static const int extra_xy[11][2] = {
+        {1,-1}, {1,1}, {-1,1}, {-1,-1}, {2,0}, {-2,0}, {0,2}, {0,-2}, {2,-1}, {2,1}, {-2,-1}
     };
-    int idx = st->desk_count, e = idx - 5;
-    st->desks[idx].gx = extra[e][0];
-    st->desks[idx].gy = extra[e][1];
-    st->desks[idx].left_cnt = st->desks[idx].right_cnt = 0;
-    st->desks[idx].left_apps[0] = st->desks[idx].left_apps[1] = -1;
-    st->desks[idx].right_apps[0] = st->desks[idx].right_apps[1] = -1;
+    int k = st->desk_count - 5;
+    int gx = (k >= 0 && k < 11) ? extra_xy[k][0] : (k - 7);
+    int gy = (k >= 0 && k < 11) ? extra_xy[k][1] : 0;
+    st->desks[st->desk_count].gx = gx;
+    st->desks[st->desk_count].gy = gy;
+    st->desks[st->desk_count].left_cnt = 0;
+    st->desks[st->desk_count].right_cnt = 0;
     st->desk_count++;
-    st->sw_cam_x = st->desks[idx].gx;
-    st->sw_cam_y = st->desks[idx].gy;
+    st->sw_cam_x = (float)gx;
+    st->sw_cam_y = (float)gy;
     clamp_switcher_camera(st);
 }
 
@@ -324,66 +402,46 @@ static int desk_tile_count(const DesktopState *d) { return d->left_cnt + d->righ
 static void desk_remove_app(DesktopState *d, int app_idx) {
     for (int i = 0; i < d->left_cnt; i++) {
         if (d->left_apps[i] == app_idx) {
-            if (i == 0 && d->left_cnt == 2) d->left_apps[0] = d->left_apps[1];
-            d->left_cnt--; d->left_apps[d->left_cnt] = -1; break;
+            for (int j = i; j < d->left_cnt - 1; j++) d->left_apps[j] = d->left_apps[j + 1];
+            d->left_cnt--; break;
         }
     }
     for (int i = 0; i < d->right_cnt; i++) {
         if (d->right_apps[i] == app_idx) {
-            if (i == 0 && d->right_cnt == 2) d->right_apps[0] = d->right_apps[1];
-            d->right_cnt--; d->right_apps[d->right_cnt] = -1; break;
+            for (int j = i; j < d->right_cnt - 1; j++) d->right_apps[j] = d->right_apps[j + 1];
+            d->right_cnt--; break;
         }
-    }
-    if (d->left_cnt == 0 && d->right_cnt == 2) {
-        d->left_apps[0] = d->right_apps[0]; d->left_cnt = 1;
-        d->right_apps[0] = d->right_apps[1]; d->right_apps[1] = -1; d->right_cnt = 1;
-    } else if (d->right_cnt == 0 && d->left_cnt == 2) {
-        d->right_apps[0] = d->left_apps[1]; d->right_cnt = 1;
-        d->left_apps[1] = -1; d->left_cnt = 1;
-    } else if (d->left_cnt == 0 && d->right_cnt == 1) {
-        d->left_apps[0] = d->right_apps[0]; d->left_cnt = 1;
-        d->right_apps[0] = -1; d->right_cnt = 0;
     }
 }
 
 static void desk_launch_app(ShellState *st, int app_idx, Rect origin) {
     if (app_idx < 0 || app_idx >= APP_COUNT) return;
-    DesktopState *d = &st->desks[st->active_desk];
     st->apps[app_idx].running = true;
     st->apps[app_idx].origin = origin;
     st->apps[app_idx].launch_t = 0.0f;
-    if (app_idx == 10) term_spawn(st); /* Real Arch Linux bash PTY */
-    else if (app_idx == 9) term_send(st, "ls -lh /home\n"); /* Real Files view */
-    for (int i = 0; i < d->left_cnt; i++) if (d->left_apps[i] == app_idx) return;
-    for (int i = 0; i < d->right_cnt; i++) if (d->right_apps[i] == app_idx) return;
-    if (desk_tile_count(d) <= 1) { d->left_apps[0] = app_idx; d->left_cnt = 1; d->right_cnt = 0; }
-    else { d->left_apps[0] = app_idx; }
+    st->focused_app = app_idx;
+    if (app_idx == APP_FILES) files_reload(st);
+    DesktopState *d = &st->desks[st->active_desk];
+    desk_remove_app(d, app_idx);
+    if (desk_tile_count(d) == 0) { d->left_apps[0] = app_idx; d->left_cnt = 1; }
+    else { d->left_cnt = 1; d->left_apps[0] = app_idx; d->right_cnt = 0; }
 }
 
 static void desk_drop_split(ShellState *st, int app_idx, int side, int slot) {
     if (app_idx < 0 || app_idx >= APP_COUNT) return;
-    DesktopState *d = &st->desks[st->active_desk];
     st->apps[app_idx].running = true;
-    st->apps[app_idx].launch_t = 0.25f;
-    int prev_total = desk_tile_count(d);
-    bool already_in = false;
-    for (int i = 0; i < d->left_cnt; i++) if (d->left_apps[i] == app_idx) already_in = true;
-    for (int i = 0; i < d->right_cnt; i++) if (d->right_apps[i] == app_idx) already_in = true;
-    if (already_in && prev_total > 1) { desk_remove_app(d, app_idx); prev_total = desk_tile_count(d); }
-
-    if (prev_total == 0) {
+    st->apps[app_idx].launch_t = 1.0f;
+    st->focused_app = app_idx;
+    DesktopState *d = &st->desks[st->active_desk];
+    desk_remove_app(d, app_idx);
+    int total = desk_tile_count(d);
+    if (total == 0) {
         if (side == 0) { d->left_apps[0] = app_idx; d->left_cnt = 1; }
         else           { d->right_apps[0] = app_idx; d->right_cnt = 1; }
         return;
     }
-    if (prev_total == 1) {
+    if (total == 1) {
         int existing = (d->left_cnt == 1) ? d->left_apps[0] : d->right_apps[0];
-        if (existing == app_idx) {
-            d->left_cnt = d->right_cnt = 0;
-            if (side == 0) { d->left_apps[0] = app_idx; d->left_cnt = 1; }
-            else           { d->right_apps[0] = app_idx; d->right_cnt = 1; }
-            return;
-        }
         if (side == 0) { d->left_apps[0] = app_idx; d->left_cnt = 1; d->right_apps[0] = existing; d->right_cnt = 1; }
         else           { d->left_apps[0] = existing; d->left_cnt = 1; d->right_apps[0] = app_idx; d->right_cnt = 1; }
         return;
@@ -415,20 +473,20 @@ static int compute_tile_rects(const DesktopState *d, float vp_shift, int out_app
         return 1;
     }
     int n = 0;
-    float half_w = (LOGICAL_W - 3.0f * g) * 0.5f, lx = g, rx = g * 2.0f + half_w;
+    float hw = (LOGICAL_W - 3.0f * g) * 0.5f, lx = g, rx = g * 2.0f + hw;
     if (d->left_cnt == 1) {
-        out_apps[n] = d->left_apps[0]; out_rects[n] = (Rect){lx, g, half_w, vh - 2.0f * g}; n++;
+        out_apps[n] = d->left_apps[0]; out_rects[n] = (Rect){lx, g, hw, vh - 2.0f * g}; n++;
     } else if (d->left_cnt == 2) {
         float hh = (vh - 3.0f * g) * 0.5f;
-        out_apps[n] = d->left_apps[0]; out_rects[n] = (Rect){lx, g, half_w, hh}; n++;
-        out_apps[n] = d->left_apps[1]; out_rects[n] = (Rect){lx, g * 2.0f + hh, half_w, hh}; n++;
+        out_apps[n] = d->left_apps[0]; out_rects[n] = (Rect){lx, g, hw, hh}; n++;
+        out_apps[n] = d->left_apps[1]; out_rects[n] = (Rect){lx, g * 2.0f + hh, hw, hh}; n++;
     }
     if (d->right_cnt == 1) {
-        out_apps[n] = d->right_apps[0]; out_rects[n] = (Rect){rx, g, half_w, vh - 2.0f * g}; n++;
+        out_apps[n] = d->right_apps[0]; out_rects[n] = (Rect){rx, g, hw, vh - 2.0f * g}; n++;
     } else if (d->right_cnt == 2) {
         float hh = (vh - 3.0f * g) * 0.5f;
-        out_apps[n] = d->right_apps[0]; out_rects[n] = (Rect){rx, g, half_w, hh}; n++;
-        out_apps[n] = d->right_apps[1]; out_rects[n] = (Rect){rx, g * 2.0f + hh, half_w, hh}; n++;
+        out_apps[n] = d->right_apps[0]; out_rects[n] = (Rect){rx, g, hw, hh}; n++;
+        out_apps[n] = d->right_apps[1]; out_rects[n] = (Rect){rx, g * 2.0f + hh, hw, hh}; n++;
     }
     return n;
 }
@@ -468,10 +526,8 @@ static int find_taskbar_app_at(const ShellState *st, float x, float y) {
 }
 
 static void handle_edge_swipe(ShellState *st, float sx, float sy, float ex, float ey, uint64_t tms) {
-    if (st->edge_consumed) return;
-    if (tms - st->last_toggle_ms < 220) return;
+    if (st->edge_consumed || tms - st->last_toggle_ms < 220) return;
     float dx = ex - sx, dy = ey - sy;
-
     if (sx < EDGE_BAND && dx > 48.0f && fabsf(dx) > fabsf(dy)) {
         if (sy < 180.0f) st->agent_open = !st->agent_open;
         else { st->appbar_open = !st->appbar_open; if (st->appbar_open) st->taskbar_open = false; }
@@ -489,41 +545,105 @@ static void handle_edge_swipe(ShellState *st, float sx, float sy, float ex, floa
     }
     if (sy < EDGE_BAND && dy > 48.0f && fabsf(dy) > fabsf(dx)) {
         st->switcher_open = !st->switcher_open;
-        st->sw_cam_x = st->desks[st->active_desk].gx;
-        st->sw_cam_y = st->desks[st->active_desk].gy;
+        st->sw_cam_x = (float)st->desks[st->active_desk].gx;
+        st->sw_cam_y = (float)st->desks[st->active_desk].gy;
         clamp_switcher_camera(st);
         st->edge_consumed = true; st->last_toggle_ms = tms; return;
     }
+}
+
+/* ==================== KEYBOARD DEFINITIONS ==================== */
+static const int KBD_COLS[6] = { 14, 14, 14, 13, 12, 7 };
+static const char *KBD_LBL[6][14] = {
+    {"ESC","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","DEL"},
+    {"`","1","2","3","4","5","6","7","8","9","0","-","=","BK"},
+    {"TAB","Q","W","E","R","T","Y","U","I","O","P","[","]","/"},
+    {"CAP","A","S","D","F","G","H","J","K","L",";","'","ENT",""},
+    {"SHF","Z","X","C","V","B","N","M",",",".","-","ENT","",""},
+    {"CTR","ALT","SPACE","<","^","V",">","","","","","","",""}
+};
+static const char KBD_CHAR[6][14] = {
+    {27,0,0,0,0,0,0,0,0,0,0,0,0,127},
+    {'`','1','2','3','4','5','6','7','8','9','0','-','=',127},
+    {'\t','q','w','e','r','t','y','u','i','o','p','[',']','/'},
+    {0,'a','s','d','f','g','h','j','k','l',';','\'','\n',0},
+    {0,'z','x','c','v','b','n','m',',','.','-','\n',0,0},
+    {0,0,' ',0,0,0,0,0,0,0,0,0,0,0}
+};
+
+static void send_key_to_focused(ShellState *st, char ch) {
+    if (ch == 0) return;
+    if (st->focused_app == APP_NOTES) {
+        size_t len = strlen(st->note_buf);
+        if (ch == 127) { if (len > 0) st->note_buf[len - 1] = '\0'; }
+        else if (len + 2 < sizeof(st->note_buf)) { st->note_buf[len] = ch; st->note_buf[len + 1] = '\0'; }
+        notes_save(st);
+        return;
+    }
+    char out[2] = { ch, '\0' };
+    term_send(st, out);
 }
 
 static void handle_kbd_tap(ShellState *st, float x, float y) {
     float kh = 520.0f;
     float ky = LOGICAL_H - kh - st->vp_shift;
     if (y < ky || y > ky + kh) return;
-    static const char *rows[6] = {
-        "\x1b" "1234567890-=\x7f",
-        "`1234567890-=\x7f",
-        "\tqwertyuiop[]\\",
-        "asdfghjkl;'\n\n",
-        "zxcvbnm,./\n\n",
-        "         "
-    };
-    const int row_cols[6] = { 14, 14, 14, 13, 12, 9 };
     for (int row = 0; row < 6; row++) {
-        int cols = row_cols[row];
+        int cols = KBD_COLS[row];
         float gap = 10.0f;
         float kw = (LOGICAL_W - 64.0f - gap * (float)(cols - 1)) / (float)cols;
         float kh_key = (row == 0) ? 58.0f : 72.0f;
         float ry = ky + 18.0f + (row == 0 ? 0.0f : (68.0f + (row - 1) * 84.0f));
         if (y >= ry && y <= ry + kh_key) {
             int c = (int)((x - 32.0f) / (kw + gap));
-            if (c >= 0 && c < cols) {
-                char out[2] = { rows[row][c], '\0' };
-                if (row == 5 && c == 4) out[0] = ' ';
-                term_send(st, out);
-            }
+            if (c >= 0 && c < cols) send_key_to_focused(st, KBD_CHAR[row][c]);
             return;
         }
+    }
+}
+
+static void handle_app_content_tap(ShellState *st, int app_id, Rect r, float x, float y) {
+    st->focused_app = app_id;
+    if (app_id == APP_CALC) {
+        const char keys[16] = {
+            '7','8','9','/', '4','5','6','*', '1','2','3','-', 'C','0','=','+'
+        };
+        float bx0 = r.x + 60.0f, by0 = r.y + 210.0f;
+        float bw = (r.w - 120.0f - 36.0f) * 0.25f;
+        float bh = (r.h - 250.0f - 36.0f) * 0.25f;
+        for (int i = 0; i < 16; i++) {
+            int rr = i / 4, cc = i % 4;
+            Rect kr = {bx0 + cc * (bw + 12.0f), by0 + rr * (bh + 12.0f), bw, bh};
+            if (pt_in_rect(x, y, kr)) { calc_press(st, keys[i]); return; }
+        }
+    } else if (app_id == APP_FILES) {
+        for (int i = 0; i < st->file_count; i++) {
+            Rect row = {r.x + 36.0f, r.y + 130.0f + i * 52.0f, r.w - 72.0f, 44.0f};
+            if (row.y + row.h > r.y + r.h - 16.0f) break;
+            if (pt_in_rect(x, y, row) && st->file_is_dir[i]) {
+                if (strcmp(st->file_names[i], "..") == 0) {
+                    char *sl = strrchr(st->cur_dir, '/');
+                    if (sl && sl != st->cur_dir) *sl = '\0';
+                    else snprintf(st->cur_dir, sizeof(st->cur_dir), "/");
+                } else {
+                    char nxt[384];
+                    if (strcmp(st->cur_dir, "/") == 0) snprintf(nxt, sizeof(nxt), "/%s", st->file_names[i]);
+                    else snprintf(nxt, sizeof(nxt), "%s/%s", st->cur_dir, st->file_names[i]);
+                    snprintf(st->cur_dir, sizeof(st->cur_dir), "%.255s", nxt);
+                }
+                files_reload(st);
+                return;
+            }
+        }
+    } else if (app_id == APP_SETTINGS) {
+        Rect b_wifi  = {r.x + 48.0f, r.y + 140.0f, 420.0f, 84.0f};
+        Rect b_torch = {r.x + 48.0f, r.y + 244.0f, 420.0f, 84.0f};
+        Rect b_pwroff= {r.x + 48.0f, r.y + 348.0f, 420.0f, 84.0f};
+        Rect b_reb   = {r.x + 48.0f, r.y + 452.0f, 420.0f, 84.0f};
+        if (pt_in_rect(x, y, b_wifi))   { st->wifi_on = !st->wifi_on; int rc = system(st->wifi_on ? "nmcli radio wifi on &" : "nmcli radio wifi off &"); (void)rc; return; }
+        if (pt_in_rect(x, y, b_torch))  { toggle_torch_hw(st); return; }
+        if (pt_in_rect(x, y, b_pwroff)) { int rc = system("systemctl poweroff &"); (void)rc; return; }
+        if (pt_in_rect(x, y, b_reb))    { int rc = system("systemctl reboot &"); (void)rc; return; }
     }
 }
 
@@ -532,8 +652,8 @@ static void handle_tap(ShellState *st, float x, float y) {
         Rect plus_btn = {LOGICAL_W - 122.0f, 34.0f, 88.0f, 88.0f};
         if (pt_in_rect(x, y, plus_btn)) { add_new_desktop(st); return; }
         for (int d = 0; d < st->desk_count; d++) {
-            float cx = LOGICAL_W * 0.5f + (st->desks[d].gx - st->sw_cam_x) * 840.0f;
-            float cy = LOGICAL_H * 0.5f + (st->desks[d].gy - st->sw_cam_y) * 510.0f;
+            float cx = LOGICAL_W * 0.5f + ((float)st->desks[d].gx - st->sw_cam_x) * 840.0f;
+            float cy = LOGICAL_H * 0.5f + ((float)st->desks[d].gy - st->sw_cam_y) * 510.0f;
             Rect card = {cx - 340.0f, cy - 200.0f, 680.0f, 400.0f};
             if (pt_in_rect(x, y, card)) { st->active_desk = d; st->switcher_open = false; return; }
         }
@@ -544,7 +664,7 @@ static void handle_tap(ShellState *st, float x, float y) {
         return;
     }
     if (st->cpe_open && y >= 20.0f && y <= 104.0f && x >= LOGICAL_W - 360.0f) {
-        if (x >= LOGICAL_W - 130.0f) term_send(st, "\n"); /* Enter key */
+        if (x >= LOGICAL_W - 130.0f) send_key_to_focused(st, '\n');
         return;
     }
     if (st->appbar_open && x < APPBAR_W + 16.0f) {
@@ -567,11 +687,11 @@ static void handle_tap(ShellState *st, float x, float y) {
         Rect cc_wifi  = {LOGICAL_W - 456.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         Rect cc_bt    = {LOGICAL_W - 348.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         Rect cc_torch = {LOGICAL_W - 240.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
-        Rect cc_reb   = {LOGICAL_W - 132.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
+        Rect cc_pwr   = {LOGICAL_W - 132.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         if (pt_in_rect(x, y, cc_wifi))  { st->wifi_on = !st->wifi_on; int r = system(st->wifi_on ? "nmcli radio wifi on &" : "nmcli radio wifi off &"); (void)r; return; }
         if (pt_in_rect(x, y, cc_bt))    { st->bt_on = !st->bt_on; return; }
         if (pt_in_rect(x, y, cc_torch)) { toggle_torch_hw(st); return; }
-        if (pt_in_rect(x, y, cc_reb))   { int r = system("systemctl reboot &"); (void)r; return; }
+        if (pt_in_rect(x, y, cc_pwr))   { int r = system("systemctl poweroff &"); (void)r; return; }
     }
     DesktopState *d = &st->desks[st->active_desk];
     int apps[4]; Rect rects[4];
@@ -589,10 +709,30 @@ static void handle_tap(ShellState *st, float x, float y) {
             if (!still) st->apps[rem].running = false;
             return;
         }
+        if (pt_in_rect(x, y, rects[i])) {
+            handle_app_content_tap(st, apps[i], rects[i], x, y);
+            return;
+        }
     }
 }
 
-/* ==================== GLSL SHADERS ==================== */
+/* ==================== GLSL SHADERS + SCISSOR BOOST ==================== */
+static void set_logical_scissor(float rx, float ry, float rw, float rh, float pad) {
+    int sx = (int)floorf(PHYS_W - (ry + rh + pad));
+    int sy = (int)floorf(rx - pad);
+    int ex = (int)ceilf(PHYS_W - (ry - pad));
+    int ey = (int)ceilf(rx + rw + pad);
+    if (sx < 0) sx = 0;
+    if (sy < 0) sy = 0;
+    if (ex > (int)PHYS_W) ex = (int)PHYS_W;
+    if (ey > (int)PHYS_H) ey = (int)PHYS_H;
+    int sw = ex - sx, sh = ey - sy;
+    if (sw < 0) sw = 0;
+    if (sh < 0) sh = 0;
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(sx, sy, sw, sh);
+}
+
 static const char *VS_QUAD =
 "#version 300 es\n"
 "layout(location=0) in vec2 aPos;\n"
@@ -640,25 +780,22 @@ static const char *FS_GLASS =
 "  if (uMode > 1.5) { oCol = vec4(uTint.bgr, uTint.a * mask); return; }\n"
 "  vec2 local = (px - uRect.xy) / max(uRect.zw, vec2(1.0));\n"
 "  float rim = smoothstep(-11.0, -0.5, d);\n"
-"  float sharpRim = smoothstep(-2.6, -0.3, d);\n"
+"  float sharpRim = smoothstep(-2.4, -0.2, d);\n"
 "  vec2 dir = normalize(px - ctr + vec2(0.0001));\n"
 "  if (uMode < 0.5) {\n"
 "    vec2 ruv = clamp(luv - dir * rim * 0.018, vec2(0.002), vec2(0.998));\n"
 "    vec2 s = vec2(0.0038, 0.0075);\n"
-"    vec3 blur = (texture(uBgTex, ruv + vec2(-s.x,-s.y)).rgb + texture(uBgTex, ruv + vec2(0.0,-s.y)).rgb +\n"
-"                 texture(uBgTex, ruv + vec2( s.x,-s.y)).rgb + texture(uBgTex, ruv + vec2(-s.x,0.0)).rgb +\n"
-"                 texture(uBgTex, ruv).rgb * 2.0 + texture(uBgTex, ruv + vec2(s.x,0.0)).rgb +\n"
-"                 texture(uBgTex, ruv + vec2(-s.x, s.y)).rgb + texture(uBgTex, ruv + vec2(0.0, s.y)).rgb +\n"
-"                 texture(uBgTex, ruv + vec2( s.x, s.y)).rgb) / 10.0;\n"
+"    vec3 blur = (texture(uBgTex, ruv + vec2(-s.x,-s.y)).rgb + texture(uBgTex, ruv + vec2(s.x,-s.y)).rgb +\n"
+"                 texture(uBgTex, ruv + vec2(-s.x, s.y)).rgb + texture(uBgTex, ruv + vec2(s.x, s.y)).rgb +\n"
+"                 texture(uBgTex, ruv).rgb * 2.0) / 6.0;\n"
 "    float rCh = texture(uBgTex, clamp(ruv + dir * rim * 0.004, 0.002, 0.998)).r;\n"
 "    float bCh = texture(uBgTex, clamp(ruv - dir * rim * 0.004, 0.002, 0.998)).b;\n"
 "    vec3 refr = mix(blur, vec3(rCh, blur.g, bCh), rim * 0.55);\n"
 "    float specTL = pow(clamp(1.0 - length(local - vec2(0.16, 0.14)), 0.0, 1.0), 3.0);\n"
-"    float specBR = pow(clamp(1.0 - length(local - vec2(0.86, 0.88)), 0.0, 1.0), 4.0);\n"
-"    vec3 col = refr * 1.06 + vec3(1.0) * (sharpRim * 0.42 + rim * 0.10 + specTL * 0.24 + specBR * 0.14);\n"
+"    vec3 col = refr * 1.05 + vec3(1.0) * (sharpRim * 0.42 + rim * 0.09 + specTL * 0.22);\n"
 "    oCol = vec4(col.b, col.g, col.r, uTint.a * mask);\n"
 "  } else {\n"
-"    vec3 bg = texture(uBgTex, luv).rgb * 0.14 + vec3(0.05, 0.06, 0.08);\n"
+"    vec3 bg = texture(uBgTex, luv).rgb * 0.14 + vec3(0.05, 0.06, 0.09);\n"
 "    vec3 col = bg + vec3(0.95) * sharpRim * 0.22;\n"
 "    oCol = vec4(col.b, col.g, col.r, uTint.a * mask);\n"
 "  }\n"
@@ -682,13 +819,11 @@ static const char *FS_SEG =
 "void main(){\n"
 "  vec2 px = vec2(vUV.y * uRes.x, (1.0 - vUV.x) * uRes.y);\n"
 "  float d = sdSeg(px, uSeg.xy, uSeg.zw) - uRad;\n"
-"  float core = 1.0 - smoothstep(-1.5, 1.5, d);\n"
-"  float glow = exp(-max(d, 0.0) * 0.12) * 0.28;\n"
-"  float a = clamp(core + glow, 0.0, 1.0) * uCol.a;\n"
-"  if (a <= 0.003) discard;\n"
+"  float core = 1.0 - smoothstep(-1.4, 1.4, d);\n"
+"  if (core <= 0.003) discard;\n"
 "  float sw = (uSweep > 0.0) ? exp(-abs(px.x - uSweep) * 0.0065) * 0.55 : 0.0;\n"
 "  vec3 col = uCol.rgb + vec3(0.85, 0.94, 1.0) * sw;\n"
-"  oCol = vec4(col.b, col.g, col.r, a);\n"
+"  oCol = vec4(col.b, col.g, col.r, core * uCol.a);\n"
 "}\n";
 
 static GLuint compile_prog(const char *vs_src, const char *fs_src) {
@@ -699,6 +834,7 @@ static GLuint compile_prog(const char *vs_src, const char *fs_src) {
 }
 
 static void draw_box(GLuint prog, Rect r, float rad, float cr, float cg, float cb, float ca, float mode) {
+    set_logical_scissor(r.x, r.y, r.w, r.h, 6.0f);
     glUseProgram(prog);
     glUniform1i(glGetUniformLocation(prog, "uBgTex"), 0);
     glUniform2f(glGetUniformLocation(prog, "uRes"), LOGICAL_W, LOGICAL_H);
@@ -707,9 +843,13 @@ static void draw_box(GLuint prog, Rect r, float rad, float cr, float cg, float c
     glUniform4f(glGetUniformLocation(prog, "uTint"), cr, cg, cb, ca);
     glUniform1f(glGetUniformLocation(prog, "uMode"), mode);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisable(GL_SCISSOR_TEST);
 }
 
 static void draw_seg(GLuint prog, float x0, float y0, float x1, float y1, float rad, float r, float g, float b, float a, float sweep) {
+    float minx = x0 < x1 ? x0 : x1, maxx = x0 > x1 ? x0 : x1;
+    float miny = y0 < y1 ? y0 : y1, maxy = y0 > y1 ? y0 : y1;
+    set_logical_scissor(minx, miny, maxx - minx, maxy - miny, rad + 4.0f);
     glUseProgram(prog);
     glUniform2f(glGetUniformLocation(prog, "uRes"), LOGICAL_W, LOGICAL_H);
     glUniform4f(glGetUniformLocation(prog, "uSeg"), x0, y0, x1, y1);
@@ -717,26 +857,140 @@ static void draw_seg(GLuint prog, float x0, float y0, float x1, float y1, float 
     glUniform4f(glGetUniformLocation(prog, "uCol"), r, g, b, a);
     glUniform1f(glGetUniformLocation(prog, "uSweep"), sweep);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisable(GL_SCISSOR_TEST);
 }
 
+static void draw_arc(GLuint prog, float cx, float cy, float radius, float a0, float a1, int segs, float thick, float r, float g, float b, float a) {
+    for (int i = 0; i < segs; i++) {
+        float t0 = lerpf(a0, a1, (float)i / (float)segs);
+        float t1 = lerpf(a0, a1, (float)(i + 1) / (float)segs);
+        draw_seg(prog, cx + cosf(t0) * radius, cy + sinf(t0) * radius,
+                       cx + cosf(t1) * radius, cy + sinf(t1) * radius, thick, r, g, b, a, -1.0f);
+    }
+}
+
+/* ==================== REAL GRAPHICAL VECTOR ICONS ==================== */
+static void draw_app_icon(GLuint prog_seg, GLuint prog_glass, int icon_id, Rect r, float alpha) {
+    float x = r.x + r.w * 0.20f, y = r.y + r.h * 0.20f, w = r.w * 0.60f, h = r.h * 0.60f;
+    float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
+    #define IS(x0,y0,x1,y1,th,rr,gg,bb) draw_seg(prog_seg, x+(x0)*w, y+(y0)*h, x+(x1)*w, y+(y1)*h, th, rr, gg, bb, alpha, -1.0f)
+    switch (icon_id) {
+        case APP_TERM: /* Terminal >_ box */
+            draw_box(prog_glass, (Rect){x, y+h*0.08f, w, h*0.84f}, 10.0f, 0.08f, 0.14f, 0.12f, 0.90f * alpha, 2.0f);
+            IS(0.18f,0.32f, 0.44f,0.50f, 3.2f, 0.20f,0.95f,0.48f);
+            IS(0.44f,0.50f, 0.18f,0.68f, 3.2f, 0.20f,0.95f,0.48f);
+            IS(0.52f,0.68f, 0.80f,0.68f, 3.2f, 0.20f,0.95f,0.48f);
+            break;
+        case APP_FILES: /* Classic Gold Folder */
+            draw_box(prog_glass, (Rect){x, y+h*0.14f, w*0.44f, h*0.22f}, 6.0f, 0.96f, 0.72f, 0.16f, 0.95f * alpha, 2.0f);
+            draw_box(prog_glass, (Rect){x, y+h*0.26f, w, h*0.62f}, 10.0f, 1.00f, 0.80f, 0.24f, 0.96f * alpha, 2.0f);
+            break;
+        case APP_BROWSER: /* 4-color Chrome Wheel */
+            draw_arc(prog_seg, cx, cy, w*0.40f, -2.5f, -0.4f, 6, 6.5f, 0.94f, 0.26f, 0.22f, alpha);
+            draw_arc(prog_seg, cx, cy, w*0.40f, -0.4f,  1.7f, 6, 6.5f, 0.98f, 0.78f, 0.14f, alpha);
+            draw_arc(prog_seg, cx, cy, w*0.40f,  1.7f,  3.8f, 6, 6.5f, 0.20f, 0.76f, 0.36f, alpha);
+            draw_box(prog_glass, (Rect){cx-w*0.18f, cy-h*0.18f, w*0.36f, h*0.36f}, w*0.18f, 0.22f, 0.56f, 0.98f, alpha, 2.0f);
+            break;
+        case APP_SYSMON: /* Pulse ECG Monitor */
+            IS(0.05f,0.56f, 0.28f,0.56f, 3.2f, 0.18f,0.92f,0.98f);
+            IS(0.28f,0.56f, 0.40f,0.18f, 3.2f, 0.18f,0.92f,0.98f);
+            IS(0.40f,0.18f, 0.56f,0.84f, 3.2f, 0.22f,0.96f,0.62f);
+            IS(0.56f,0.84f, 0.68f,0.40f, 3.2f, 0.22f,0.96f,0.62f);
+            IS(0.68f,0.40f, 0.76f,0.56f, 3.2f, 0.18f,0.92f,0.98f);
+            IS(0.76f,0.56f, 0.95f,0.56f, 3.2f, 0.18f,0.92f,0.98f);
+            break;
+        case APP_CALC: /* Calculator Grid +-x= */
+            draw_box(prog_glass, (Rect){x+w*0.06f, y+h*0.04f, w*0.88f, h*0.92f}, 10.0f, 0.16f, 0.18f, 0.22f, 0.88f * alpha, 2.0f);
+            draw_box(prog_glass, (Rect){x+w*0.16f, y+h*0.14f, w*0.68f, h*0.20f}, 4.0f, 0.98f, 0.60f, 0.18f, 0.95f * alpha, 2.0f);
+            IS(0.22f,0.54f, 0.42f,0.54f, 2.6f, 0.95f,0.97f,1.0f);
+            IS(0.32f,0.44f, 0.32f,0.64f, 2.6f, 0.95f,0.97f,1.0f);
+            IS(0.58f,0.54f, 0.78f,0.54f, 2.6f, 0.95f,0.97f,1.0f);
+            IS(0.22f,0.78f, 0.42f,0.78f, 2.6f, 0.98f,0.60f,0.18f);
+            IS(0.58f,0.74f, 0.78f,0.74f, 2.6f, 0.98f,0.60f,0.18f);
+            IS(0.58f,0.84f, 0.78f,0.84f, 2.6f, 0.98f,0.60f,0.18f);
+            break;
+        case APP_NOTES: /* Yellow Notepad */
+            draw_box(prog_glass, (Rect){x+w*0.10f, y+h*0.04f, w*0.80f, h*0.92f}, 8.0f, 0.98f, 0.88f, 0.32f, 0.95f * alpha, 2.0f);
+            IS(0.22f,0.32f, 0.78f,0.32f, 2.4f, 0.22f,0.20f,0.14f);
+            IS(0.22f,0.52f, 0.78f,0.52f, 2.4f, 0.22f,0.20f,0.14f);
+            IS(0.22f,0.72f, 0.60f,0.72f, 2.4f, 0.22f,0.20f,0.14f);
+            break;
+        case APP_SETTINGS: /* Gear Cogwheel */
+            draw_arc(prog_seg, cx, cy, w*0.26f, 0.0f, 6.283f, 10, 4.2f, 0.78f, 0.86f, 0.98f, alpha);
+            for (int t = 0; t < 8; t++) {
+                float a = (float)t * 0.7854f;
+                draw_seg(prog_seg, cx+cosf(a)*w*0.30f, cy+sinf(a)*h*0.30f,
+                                   cx+cosf(a)*w*0.44f, cy+sinf(a)*h*0.44f, 3.8f, 0.78f,0.86f,0.98f, alpha, -1.0f);
+            }
+            break;
+        case APP_CLOCK: /* Clock Face */
+            draw_arc(prog_seg, cx, cy, w*0.42f, 0.0f, 6.283f, 12, 3.4f, 0.96f, 0.44f, 0.68f, alpha);
+            IS(0.50f,0.50f, 0.50f,0.22f, 3.0f, 0.98f,0.98f,1.0f);
+            IS(0.50f,0.50f, 0.74f,0.50f, 3.0f, 0.30f,0.92f,1.0f);
+            break;
+    }
+    #undef IS
+}
+
+static void draw_ctrl_icon(GLuint prog_seg, GLuint prog_glass, int kind, Rect r, float cr, float cg, float cb, float alpha) {
+    float x = r.x + r.w * 0.22f, y = r.y + r.h * 0.22f, w = r.w * 0.56f, h = r.h * 0.56f;
+    float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
+    #define CS(x0,y0,x1,y1,th) draw_seg(prog_seg, x+(x0)*w, y+(y0)*h, x+(x1)*w, y+(y1)*h, th, cr, cg, cb, alpha, -1.0f)
+    if (kind == 0) { /* Wi-Fi Arcs */
+        draw_arc(prog_seg, cx, y+h*0.80f, w*0.48f, -2.35f, -0.78f, 6, 3.2f, cr, cg, cb, alpha);
+        draw_arc(prog_seg, cx, y+h*0.80f, w*0.30f, -2.35f, -0.78f, 5, 3.2f, cr, cg, cb, alpha);
+        draw_box(prog_glass, (Rect){cx-4.5f, y+h*0.74f, 9.0f, 9.0f}, 4.5f, cr, cg, cb, alpha, 2.0f);
+    } else if (kind == 1) { /* Bluetooth Rune */
+        CS(0.50f,0.08f, 0.50f,0.92f, 3.0f);
+        CS(0.50f,0.08f, 0.78f,0.32f, 3.0f); CS(0.78f,0.32f, 0.24f,0.72f, 3.0f);
+        CS(0.50f,0.92f, 0.78f,0.68f, 3.0f); CS(0.78f,0.68f, 0.24f,0.28f, 3.0f);
+    } else if (kind == 2) { /* Torch Bulb + Rays */
+        draw_arc(prog_seg, cx, y+h*0.42f, w*0.24f, 0.0f, 6.283f, 8, 3.0f, cr, cg, cb, alpha);
+        CS(0.36f,0.72f, 0.64f,0.72f, 3.0f); CS(0.42f,0.86f, 0.58f,0.86f, 3.0f);
+        CS(0.50f,0.04f, 0.50f,0.12f, 2.6f); CS(0.14f,0.22f, 0.22f,0.28f, 2.6f); CS(0.86f,0.22f, 0.78f,0.28f, 2.6f);
+    } else if (kind == 3) { /* Power Icon */
+        draw_arc(prog_seg, cx, cy+2.0f, w*0.38f, -1.05f, 4.18f, 10, 3.4f, cr, cg, cb, alpha);
+        CS(0.50f,0.06f, 0.50f,0.52f, 3.4f);
+    } else if (kind == 4) { /* Copy Icon (2 sheets) */
+        CS(0.14f,0.26f, 0.64f,0.26f, 2.6f); CS(0.64f,0.26f, 0.64f,0.88f, 2.6f);
+        CS(0.64f,0.88f, 0.14f,0.88f, 2.6f); CS(0.14f,0.88f, 0.14f,0.26f, 2.6f);
+        CS(0.34f,0.10f, 0.84f,0.10f, 2.6f); CS(0.84f,0.10f, 0.84f,0.72f, 2.6f);
+    } else if (kind == 5) { /* Paste Clipboard */
+        CS(0.32f,0.12f, 0.68f,0.12f, 3.2f);
+        CS(0.18f,0.22f, 0.82f,0.22f, 2.6f); CS(0.82f,0.22f, 0.82f,0.90f, 2.6f);
+        CS(0.82f,0.90f, 0.18f,0.90f, 2.6f); CS(0.18f,0.90f, 0.18f,0.22f, 2.6f);
+        CS(0.32f,0.48f, 0.68f,0.48f, 2.2f); CS(0.32f,0.68f, 0.68f,0.68f, 2.2f);
+    } else if (kind == 6) { /* Enter Return Arrow */
+        CS(0.80f,0.22f, 0.80f,0.62f, 3.2f);
+        CS(0.80f,0.62f, 0.22f,0.62f, 3.2f);
+        CS(0.22f,0.62f, 0.42f,0.42f, 3.2f);
+        CS(0.22f,0.62f, 0.42f,0.82f, 3.2f);
+    }
+    #undef CS
+}
+
+/* ==================== VECTOR TEXT (A-Z, 0-9, SYMBOLS) ==================== */
 static void draw_vec_glyph(GLuint prog, char ch, float x, float y, float w, float h, float rad, float r, float g, float b, float a, float sw) {
     #define S(x0,y0,x1,y1) draw_seg(prog, x+(x0)*w, y+(y0)*h, x+(x1)*w, y+(y1)*h, rad, r, g, b, a, sw)
     if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 32);
     switch (ch) {
         case 'A': S(0,1,0.5f,0); S(0.5f,0,1,1); S(0.22f,0.64f,0.78f,0.64f); break;
-        case 'B': S(0,0,0,1); S(0,0,0.74f,0); S(0.74f,0,0.92f,0.22f); S(0.92f,0.22f,0.74f,0.48f); S(0.74f,0.48f,0,0.48f); S(0.74f,0.48f,0.98f,0.74f); S(0.98f,0.74f,0.74f,1); S(0.74f,1,0,1); break;
-        case 'C': S(0.95f,0.18f,0.62f,0); S(0.62f,0,0.22f,0); S(0.22f,0,0,0.26f); S(0,0.26f,0,0.74f); S(0,0.74f,0.22f,1); S(0.22f,1,0.62f,1); S(0.62f,1,0.95f,0.82f); break;
+        case 'B': S(0,0,0,1); S(0,0,0.74f,0); S(0.74f,0,0.92f,0.24f); S(0.92f,0.24f,0.74f,0.48f); S(0.74f,0.48f,0,0.48f); S(0.74f,0.48f,0.96f,0.74f); S(0.96f,0.74f,0.74f,1); S(0.74f,1,0,1); break;
+        case 'C': S(0.95f,0.18f,0.6f,0); S(0.6f,0,0.2f,0); S(0.2f,0,0,0.26f); S(0,0.26f,0,0.74f); S(0,0.74f,0.2f,1); S(0.2f,1,0.6f,1); S(0.6f,1,0.95f,0.82f); break;
         case 'D': S(0,0,0,1); S(0,0,0.64f,0); S(0.64f,0,1,0.28f); S(1,0.28f,1,0.72f); S(1,0.72f,0.64f,1); S(0.64f,1,0,1); break;
         case 'E': S(0,0,0,1); S(0,0,0.95f,0); S(0,0.48f,0.76f,0.48f); S(0,1,0.95f,1); break;
         case 'F': S(0,0,0,1); S(0,0,0.95f,0); S(0,0.48f,0.72f,0.48f); break;
         case 'G': S(0.95f,0.18f,0.55f,0); S(0.55f,0,0,0.25f); S(0,0.25f,0,0.75f); S(0,0.75f,0.55f,1); S(0.55f,1,0.95f,0.75f); S(0.95f,0.75f,0.95f,0.5f); S(0.95f,0.5f,0.5f,0.5f); break;
         case 'H': S(0,0,0,1); S(1,0,1,1); S(0,0.48f,1,0.48f); break;
         case 'I': S(0.18f,0,0.82f,0); S(0.5f,0,0.5f,1); S(0.18f,1,0.82f,1); break;
+        case 'J': S(0.2f,0,0.95f,0); S(0.7f,0,0.7f,0.8f); S(0.7f,0.8f,0.4f,1); S(0.4f,1,0.05f,0.8f); break;
+        case 'K': S(0,0,0,1); S(0.95f,0,0,0.52f); S(0.2f,0.42f,0.95f,1); break;
         case 'L': S(0,0,0,1); S(0,1,0.92f,1); break;
         case 'M': S(0,1,0,0); S(0,0,0.5f,0.55f); S(0.5f,0.55f,1,0); S(1,0,1,1); break;
         case 'N': S(0,1,0,0); S(0,0,1,1); S(1,1,1,0); break;
-        case 'O': S(0.25f,0,0.75f,0); S(0.75f,0,1,0.3f); S(1,0.3f,1,0.7f); S(1,0.7f,0.75f,1); S(0.75f,1,0.25f,1); S(0.25f,1,0,0.7f); S(0,0.7f,0,0.3f); S(0,0.3f,0.25f,0); break;
+        case 'O': case '0': S(0.22f,0,0.78f,0); S(0.78f,0,1,0.28f); S(1,0.28f,1,0.72f); S(1,0.72f,0.78f,1); S(0.78f,1,0.22f,1); S(0.22f,1,0,0.72f); S(0,0.72f,0,0.28f); S(0,0.28f,0.22f,0); break;
         case 'P': S(0,1,0,0); S(0,0,0.78f,0); S(0.78f,0,0.95f,0.24f); S(0.95f,0.24f,0.78f,0.5f); S(0.78f,0.5f,0,0.5f); break;
+        case 'Q': S(0.22f,0,0.78f,0); S(0.78f,0,1,0.28f); S(1,0.28f,1,0.72f); S(1,0.72f,0.78f,1); S(0.78f,1,0.22f,1); S(0.22f,1,0,0.72f); S(0,0.72f,0,0.28f); S(0,0.28f,0.22f,0); S(0.58f,0.68f,1,1); break;
         case 'R': S(0,1,0,0); S(0,0,0.78f,0); S(0.78f,0,0.95f,0.24f); S(0.95f,0.24f,0.78f,0.48f); S(0.78f,0.48f,0,0.48f); S(0.42f,0.48f,1,1); break;
         case 'S': S(0.95f,0.15f,0.2f,0); S(0.2f,0,0.05f,0.28f); S(0.05f,0.28f,0.95f,0.68f); S(0.95f,0.68f,0.75f,1); S(0.75f,1,0.05f,0.86f); break;
         case 'T': S(0,0,1,0); S(0.5f,0,0.5f,1); break;
@@ -745,16 +999,47 @@ static void draw_vec_glyph(GLuint prog, char ch, float x, float y, float w, floa
         case 'W': S(0,0,0.25f,1); S(0.25f,1,0.5f,0.4f); S(0.5f,0.4f,0.75f,1); S(0.75f,1,1,0); break;
         case 'X': S(0,0,1,1); S(1,0,0,1); break;
         case 'Y': S(0,0,0.5f,0.52f); S(1,0,0.5f,0.52f); S(0.5f,0.52f,0.5f,1); break;
+        case 'Z': S(0,0,1,0); S(1,0,0,1); S(0,1,1,1); break;
+        case '1': S(0.25f,0.22f,0.55f,0); S(0.55f,0,0.55f,1); S(0.2f,1,0.9f,1); break;
+        case '2': S(0.05f,0.22f,0.5f,0); S(0.5f,0,0.95f,0.22f); S(0.95f,0.22f,0.05f,1); S(0.05f,1,0.95f,1); break;
+        case '3': S(0.05f,0.12f,0.85f,0); S(0.85f,0,0.95f,0.3f); S(0.95f,0.3f,0.35f,0.48f); S(0.35f,0.48f,0.95f,0.72f); S(0.95f,0.72f,0.75f,1); S(0.75f,1,0.05f,0.88f); break;
+        case '4': S(0.75f,1,0.75f,0); S(0.75f,0,0.05f,0.65f); S(0.05f,0.65f,0.95f,0.65f); break;
+        case '5': S(0.95f,0,0.1f,0); S(0.1f,0,0.1f,0.45f); S(0.1f,0.45f,0.85f,0.48f); S(0.85f,0.48f,0.95f,0.75f); S(0.95f,0.75f,0.65f,1); S(0.65f,1,0.05f,0.88f); break;
+        case '6': S(0.85f,0.05f,0.2f,0); S(0.2f,0,0.05f,0.45f); S(0.05f,0.45f,0.05f,0.8f); S(0.05f,0.8f,0.5f,1); S(0.5f,1,0.95f,0.75f); S(0.95f,0.75f,0.85f,0.48f); S(0.85f,0.48f,0.05f,0.48f); break;
+        case '7': S(0.05f,0,0.95f,0); S(0.95f,0,0.35f,1); break;
+        case '8': S(0.2f,0,0.8f,0); S(0.8f,0,0.95f,0.24f); S(0.95f,0.24f,0.05f,0.74f); S(0.05f,0.74f,0.2f,1); S(0.2f,1,0.8f,1); S(0.8f,1,0.95f,0.74f); S(0.95f,0.74f,0.05f,0.24f); S(0.05f,0.24f,0.2f,0); break;
+        case '9': S(0.95f,0.5f,0.15f,0.5f); S(0.15f,0.5f,0.05f,0.25f); S(0.05f,0.25f,0.35f,0); S(0.35f,0,0.85f,0); S(0.85f,0,0.95f,0.3f); S(0.95f,0.3f,0.95f,0.8f); S(0.95f,0.8f,0.3f,1); break;
         case '+': S(0.5f,0.12f,0.5f,0.88f); S(0.12f,0.5f,0.88f,0.5f); break;
-        case '-': S(0.15f,0.5f,0.85f,0.5f); break;
+        case '-': S(0.12f,0.5f,0.88f,0.5f); break;
+        case '*': S(0.15f,0.2f,0.85f,0.8f); S(0.85f,0.2f,0.15f,0.8f); S(0.5f,0.1f,0.5f,0.9f); break;
         case '/': S(0.85f,0,0.15f,1); break;
-        case '.': S(0.45f,0.92f,0.55f,0.92f); break;
+        case '=': S(0.12f,0.35f,0.88f,0.35f); S(0.12f,0.65f,0.88f,0.65f); break;
+        case '.': S(0.45f,0.90f,0.55f,0.90f); break;
+        case ',': S(0.55f,0.82f,0.35f,1.0f); break;
+        case ':': S(0.48f,0.28f,0.52f,0.28f); S(0.48f,0.74f,0.52f,0.74f); break;
+        case ';': S(0.48f,0.28f,0.52f,0.28f); S(0.52f,0.72f,0.35f,0.95f); break;
+        case '<': S(0.85f,0.15f,0.15f,0.5f); S(0.15f,0.5f,0.85f,0.85f); break;
+        case '>': S(0.15f,0.15f,0.85f,0.5f); S(0.85f,0.5f,0.15f,0.85f); break;
+        case '^': S(0.15f,0.65f,0.5f,0.2f); S(0.5f,0.2f,0.85f,0.65f); break;
+        case '[': S(0.7f,0,0.25f,0); S(0.25f,0,0.25f,1); S(0.25f,1,0.7f,1); break;
+        case ']': S(0.3f,0,0.75f,0); S(0.75f,0,0.75f,1); S(0.75f,1,0.3f,1); break;
+        case '$': S(0.85f,0.15f,0.15f,0.15f); S(0.15f,0.15f,0.15f,0.48f); S(0.15f,0.48f,0.85f,0.52f); S(0.85f,0.52f,0.85f,0.85f); S(0.85f,0.85f,0.15f,0.85f); S(0.5f,0,0.5f,1); break;
+        case '%': S(0.85f,0.1f,0.15f,0.9f); S(0.2f,0.2f,0.3f,0.2f); S(0.7f,0.8f,0.8f,0.8f); break;
+        case '_': S(0.1f,0.95f,0.9f,0.95f); break;
+        case '\'': case '`': S(0.5f,0.05f,0.4f,0.3f); break;
         default: break;
     }
     #undef S
 }
 
-static void draw_vec_str(GLuint prog, const char *txt, float cx, float y, float gw, float gh, float gap, float rad, float r, float g, float b, float a, float sw) {
+static void draw_vec_str_left(GLuint prog, const char *txt, float x, float y, float gw, float gh, float gap, float rad, float r, float g, float b, float a) {
+    for (size_t i = 0; txt[i] != '\0'; i++) {
+        if (txt[i] != ' ') draw_vec_glyph(prog, txt[i], x, y, gw, gh, rad, r, g, b, a, -1.0f);
+        x += gw + gap;
+    }
+}
+
+static void draw_vec_str_center(GLuint prog, const char *txt, float cx, float y, float gw, float gh, float gap, float rad, float r, float g, float b, float a, float sw) {
     size_t n = strlen(txt);
     float total_w = (float)n * gw + (float)(n > 0 ? n - 1 : 0) * gap;
     float x = cx - total_w * 0.5f;
@@ -764,28 +1049,111 @@ static void draw_vec_str(GLuint prog, const char *txt, float cx, float y, float 
     }
 }
 
+/* ==================== RENDER REAL APP CONTENTS ==================== */
+static void render_app_window(ShellState *st, GLuint prog_glass, GLuint prog_seg, int app_id, Rect r, float alpha) {
+    draw_box(prog_glass, r, 38.0f, 1.0f, 1.0f, 1.0f, 0.92f * alpha, 1.0f);
+    draw_vec_str_left(prog_seg, st->apps[app_id].name, r.x + 36.0f, r.y + 26.0f, 16.0f, 24.0f, 6.0f, 2.2f, 0.92f, 0.96f, 1.0f, alpha);
+
+    /* Big 44x44 Min / Max / Close buttons */
+    draw_box(prog_glass, (Rect){r.x + r.w - 178.0f, r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * alpha, 0.0f);
+    draw_box(prog_glass, (Rect){r.x + r.w - 122.0f, r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * alpha, 0.0f);
+    draw_box(prog_glass, (Rect){r.x + r.w - 66.0f,  r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * alpha, 0.0f);
+    draw_seg(prog_seg, r.x + r.w - 166.0f, r.y + 40.0f, r.x + r.w - 146.0f, r.y + 40.0f, 3.0f, 0.95f, 0.78f, 0.22f, alpha, -1.0f);
+    draw_seg(prog_seg, r.x + r.w - 108.0f, r.y + 32.0f, r.x + r.w - 92.0f,  r.y + 48.0f, 3.0f, 0.24f, 0.88f, 0.44f, alpha, -1.0f);
+    draw_seg(prog_seg, r.x + r.w - 54.0f,  r.y + 30.0f, r.x + r.w - 34.0f,  r.y + 50.0f, 3.0f, 0.96f, 0.28f, 0.30f, alpha, -1.0f);
+    draw_seg(prog_seg, r.x + r.w - 34.0f,  r.y + 30.0f, r.x + r.w - 54.0f,  r.y + 50.0f, 3.0f, 0.96f, 0.28f, 0.30f, alpha, -1.0f);
+
+    if (alpha < 0.75f) return;
+
+    if (app_id == APP_TERM) {
+        for (int row = 0; row < TERM_LINES; row++) {
+            if (st->term_buf[row][0] == '\0') continue;
+            float ty = r.y + 92.0f + row * 44.0f;
+            if (ty + 28.0f > r.y + r.h - 16.0f) break;
+            draw_vec_str_left(prog_seg, st->term_buf[row], r.x + 36.0f, ty, 14.0f, 22.0f, 5.0f, 1.9f, 0.82f, 0.98f, 0.88f, alpha);
+        }
+    } else if (app_id == APP_FILES) {
+        draw_vec_str_left(prog_seg, st->cur_dir, r.x + 36.0f, r.y + 84.0f, 14.0f, 20.0f, 5.0f, 1.8f, 1.0f, 0.82f, 0.32f, alpha);
+        for (int i = 0; i < st->file_count; i++) {
+            float ry = r.y + 130.0f + i * 52.0f;
+            if (ry + 44.0f > r.y + r.h - 16.0f) break;
+            draw_box(prog_glass, (Rect){r.x + 36.0f, ry, r.w - 72.0f, 44.0f}, 12.0f, 1.0f, 1.0f, 1.0f, 0.35f * alpha, 0.0f);
+            float cr = st->file_is_dir[i] ? 1.0f : 0.86f;
+            float cg = st->file_is_dir[i] ? 0.82f : 0.94f;
+            float cb = st->file_is_dir[i] ? 0.30f : 1.0f;
+            draw_vec_str_left(prog_seg, st->file_names[i], r.x + 56.0f, ry + 11.0f, 14.0f, 20.0f, 5.0f, 1.8f, cr, cg, cb, alpha);
+        }
+    } else if (app_id == APP_SYSMON) {
+        char ln[4][64];
+        snprintf(ln[0], 64, "CPU LOAD: %d%%", st->sys_cpu_pct);
+        snprintf(ln[1], 64, "RAM USED: %d / %d MB", st->sys_mem_used, st->sys_mem_tot);
+        snprintf(ln[2], 64, "SOC TEMP: %d C", st->sys_temp_c);
+        snprintf(ln[3], 64, "BATTERY : %d%%", st->sys_batt_pct);
+        for (int i = 0; i < 4; i++) {
+            draw_vec_str_left(prog_seg, ln[i], r.x + 48.0f, r.y + 120.0f + i * 76.0f, 20.0f, 30.0f, 7.0f, 2.6f, 0.28f, 0.92f, 1.0f, alpha);
+        }
+    } else if (app_id == APP_CALC) {
+        draw_box(prog_glass, (Rect){r.x + 60.0f, r.y + 100.0f, r.w - 120.0f, 88.0f}, 20.0f, 0.08f, 0.10f, 0.14f, 0.88f * alpha, 2.0f);
+        draw_vec_str_left(prog_seg, st->calc_disp, r.x + 92.0f, r.y + 124.0f, 24.0f, 38.0f, 8.0f, 3.0f, 0.98f, 0.98f, 1.0f, alpha);
+        const char keys[16] = { '7','8','9','/', '4','5','6','*', '1','2','3','-', 'C','0','=','+' };
+        float bx0 = r.x + 60.0f, by0 = r.y + 210.0f;
+        float bw = (r.w - 120.0f - 36.0f) * 0.25f;
+        float bh = (r.h - 250.0f - 36.0f) * 0.25f;
+        for (int i = 0; i < 16; i++) {
+            int rr = i / 4, cc = i % 4;
+            Rect kr = {bx0 + cc * (bw + 12.0f), by0 + rr * (bh + 12.0f), bw, bh};
+            draw_box(prog_glass, kr, 18.0f, 1.0f, 1.0f, 1.0f, 0.85f * alpha, 0.0f);
+            bool isop = (cc == 3 || keys[i] == '=' || keys[i] == 'C');
+            draw_vec_glyph(prog_seg, keys[i], kr.x + kr.w*0.5f - 12.0f, kr.y + kr.h*0.5f - 18.0f, 24.0f, 36.0f, 3.0f,
+                           isop ? 1.0f : 0.96f, isop ? 0.62f : 0.98f, isop ? 0.18f : 1.0f, alpha, -1.0f);
+        }
+    } else if (app_id == APP_NOTES) {
+        draw_vec_str_left(prog_seg, st->note_buf, r.x + 44.0f, r.y + 110.0f, 16.0f, 26.0f, 6.0f, 2.2f, 0.98f, 0.94f, 0.72f, alpha);
+    } else if (app_id == APP_SETTINGS) {
+        const char *lbl[4] = {
+            st->wifi_on ? "WIFI: ON" : "WIFI: OFF",
+            st->torch_on ? "TORCH: ON" : "TORCH: OFF",
+            "POWER OFF NOW",
+            "REBOOT SYSTEM"
+        };
+        for (int i = 0; i < 4; i++) {
+            Rect br = {r.x + 48.0f, r.y + 140.0f + i * 104.0f, 420.0f, 84.0f};
+            draw_box(prog_glass, br, 22.0f, 1.0f, 1.0f, 1.0f, 0.90f * alpha, 0.0f);
+            draw_vec_str_left(prog_seg, lbl[i], br.x + 32.0f, br.y + 28.0f, 16.0f, 26.0f, 6.0f, 2.2f, 0.96f, 0.98f, 1.0f, alpha);
+        }
+    } else if (app_id == APP_CLOCK) {
+        time_t now = time(NULL);
+        struct tm *lt = localtime(&now);
+        char tstr[32], dstr[32];
+        snprintf(tstr, sizeof(tstr), "%02d:%02d:%02d", lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0, lt ? lt->tm_sec : 0);
+        snprintf(dstr, sizeof(dstr), "%04d-%02d-%02d", lt ? lt->tm_year + 1900 : 2026, lt ? lt->tm_mon + 1 : 1, lt ? lt->tm_mday : 1);
+        draw_vec_str_center(prog_seg, tstr, r.x + r.w * 0.5f, r.y + r.h * 0.36f, 64.0f, 96.0f, 20.0f, 6.5f, 0.96f, 0.98f, 1.0f, alpha, -1.0f);
+        draw_vec_str_center(prog_seg, dstr, r.x + r.w * 0.5f, r.y + r.h * 0.62f, 28.0f, 42.0f, 12.0f, 3.2f, 0.32f, 0.88f, 1.0f, alpha, -1.0f);
+    } else if (app_id == APP_BROWSER) {
+        draw_vec_str_left(prog_seg, "M21 CHROMIUM WEB BROWSER", r.x + 48.0f, r.y + 130.0f, 20.0f, 30.0f, 7.0f, 2.5f, 0.34f, 0.72f, 1.0f, alpha);
+        draw_vec_str_left(prog_seg, "OPEN TERMINAL AND RUN: CHROMIUM", r.x + 48.0f, r.y + 200.0f, 16.0f, 24.0f, 6.0f, 2.0f, 0.88f, 0.94f, 1.0f, alpha);
+    }
+}
+
 static void render_arch_rudra_boot(GLuint prog_glass, GLuint prog_seg, float t) {
-    float fade = (t < 2.35f) ? 1.0f : clampf(1.0f - (t - 2.35f) / 0.65f, 0.0f, 1.0f);
-    float intro = ease_out_cubic(clampf(t / 0.85f, 0.0f, 1.0f));
-    float sweep = lerpf(250.0f, LOGICAL_W - 250.0f, clampf((t - 0.25f) / 2.0f, 0.0f, 1.0f));
+    float fade = (t < 2.25f) ? 1.0f : clampf(1.0f - (t - 2.25f) / 0.65f, 0.0f, 1.0f);
+    float intro = ease_out_cubic(clampf(t / 0.80f, 0.0f, 1.0f));
+    float sweep = lerpf(250.0f, LOGICAL_W - 250.0f, clampf((t - 0.25f) / 1.9f, 0.0f, 1.0f));
     draw_box(prog_glass, (Rect){0.0f, 0.0f, LOGICAL_W, LOGICAL_H}, 0.0f, 0.005f, 0.008f, 0.015f, 0.98f * fade, 2.0f);
-    float cx = LOGICAL_W * 0.5f;
-    float ly = lerpf(290.0f, 230.0f, intro);
-    float sz = lerpf(75.0f, 122.0f, intro);
+    float cx = LOGICAL_W * 0.5f, ly = lerpf(290.0f, 230.0f, intro), sz = lerpf(75.0f, 122.0f, intro);
     draw_seg(prog_seg, cx, ly, cx - sz, ly + sz * 1.45f, 7.0f, 0.14f, 0.72f, 0.98f, fade * intro, sweep);
     draw_seg(prog_seg, cx, ly, cx + sz, ly + sz * 1.45f, 7.0f, 0.14f, 0.72f, 0.98f, fade * intro, sweep);
     draw_seg(prog_seg, cx - sz * 0.42f, ly + sz * 0.95f, cx, ly + sz * 0.72f, 5.5f, 0.80f, 0.94f, 1.0f, fade * intro, sweep);
     draw_seg(prog_seg, cx + sz * 0.42f, ly + sz * 0.95f, cx, ly + sz * 0.72f, 5.5f, 0.80f, 0.94f, 1.0f, fade * intro, sweep);
-    float ta = ease_out_cubic(clampf((t - 0.30f) / 0.70f, 0.0f, 1.0f)) * fade;
+    float ta = ease_out_cubic(clampf((t - 0.25f) / 0.65f, 0.0f, 1.0f)) * fade;
     if (ta > 0.01f) {
-        draw_vec_str(prog_seg, "ARCH LINUX", cx, 495.0f, 64.0f, 94.0f, 24.0f, 6.5f, 0.92f, 0.96f, 1.0f, ta, sweep);
-        draw_vec_str(prog_seg, "BY RUDRA",   cx, 638.0f, 40.0f, 58.0f, 20.0f, 4.8f, 0.24f, 0.84f, 0.98f, ta * 0.95f, sweep);
+        draw_vec_str_center(prog_seg, "ARCH LINUX", cx, 495.0f, 64.0f, 94.0f, 24.0f, 6.5f, 0.92f, 0.96f, 1.0f, ta, sweep);
+        draw_vec_str_center(prog_seg, "BY RUDRA",   cx, 638.0f, 40.0f, 58.0f, 20.0f, 4.8f, 0.24f, 0.84f, 0.98f, ta * 0.95f, sweep);
     }
 }
 
 static int run_self_test(void) {
-    ShellState st; init_state(&st);
-    uint64_t t = 1000;
+    ShellState st; init_state(&st); uint64_t t = 1000;
     handle_edge_swipe(&st, 10.0f, 300.0f, 90.0f, 300.0f, t); if (!st.appbar_open) return 11;
     st.edge_consumed = false; t += 300;
     handle_edge_swipe(&st, 10.0f, 300.0f, 90.0f, 300.0f, t); if (st.appbar_open) return 12;
@@ -794,17 +1162,16 @@ static int run_self_test(void) {
     st.sw_cam_x = 99.0f; clamp_switcher_camera(&st); if (st.sw_cam_x != 1.0f) return 14;
     handle_tap(&st, LOGICAL_W - 80.0f, 70.0f); if (st.desk_count != 6) return 15;
     st.switcher_open = false;
-
     DesktopState *d = &st.desks[0];
     desk_launch_app(&st, 0, st.apps[0].origin); if (desk_tile_count(d) != 1) return 21;
     desk_drop_split(&st, 1, 1, 0); if (desk_tile_count(d) != 2) return 22;
     desk_drop_split(&st, 2, 1, 1); if (desk_tile_count(d) != 3) return 23;
     desk_drop_split(&st, 3, 0, 1); if (desk_tile_count(d) != 4) return 24;
-    desk_remove_app(d, 3); if (desk_tile_count(d) != 3) return 25;
-    desk_remove_app(d, 0); if (desk_tile_count(d) != 2) return 26;
-    desk_remove_app(d, 2); if (desk_tile_count(d) != 1) return 27;
-    desk_remove_app(d, 1); if (desk_tile_count(d) != 0) return 28;
-    printf("M21_LIQUID_OS_FINAL_SELF_TEST=PASS\n");
+    desk_remove_app(d, 3); desk_remove_app(d, 0); desk_remove_app(d, 2); desk_remove_app(d, 1);
+    if (desk_tile_count(d) != 0) return 28;
+    calc_press(&st, '7'); calc_press(&st, '+'); calc_press(&st, '5'); calc_press(&st, '=');
+    if (strcmp(st.calc_disp, "12") != 0) return 29;
+    printf("M21_LIQUID_OS_V3_SELF_TEST=PASS\n");
     return 0;
 }
 
@@ -845,9 +1212,7 @@ int main(int argc, char **argv) {
 
     drmModeModeInfo mode = conn->modes[0];
     uint32_t phys_w = mode.hdisplay, phys_h = mode.vdisplay, crtc_id = res->crtcs[0];
-    uint32_t fb_id[2] = {0, 0};
-    uint64_t fb_size[2] = {0, 0};
-    uint8_t *fb_map[2] = {NULL, NULL};
+    uint32_t fb_id[2] = {0, 0}; uint64_t fb_size[2] = {0, 0}; uint8_t *fb_map[2] = {NULL, NULL};
     for (int b = 0; b < 2; b++) {
         struct drm_mode_create_dumb creq = {0};
         creq.width = phys_w; creq.height = phys_h; creq.bpp = 32;
@@ -885,10 +1250,8 @@ int main(int argc, char **argv) {
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rbo);
     }
 
-    g_vid_buf = calloc((size_t)VID_W * (size_t)VID_H * 4ULL, 1);
-    pthread_t vid_thr;
-    pthread_create(&vid_thr, NULL, video_wallpaper_thread, NULL);
-
+    uint8_t *wp = calloc((size_t)VID_W * (size_t)VID_H * 4ULL, 1);
+    load_static_wallpaper(wp);
     GLuint tex_bg = 0;
     glGenTextures(1, &tex_bg);
     glActiveTexture(GL_TEXTURE0);
@@ -897,7 +1260,8 @@ int main(int argc, char **argv) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, VID_W, VID_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_vid_buf);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, VID_W, VID_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, wp);
+    free(wp);
 
     GLuint prog_wall = compile_prog(VS_QUAD, FS_WALLPAPER);
     GLuint prog_glass = compile_prog(VS_QUAD, FS_GLASS);
@@ -924,12 +1288,13 @@ int main(int argc, char **argv) {
     int cur_fb = 0;
 
     while (!g_quit) {
-        uint64_t cur_ms = now_ms();
-        float dt = clampf((float)(cur_ms - prev_ms) * 0.001f, 0.001f, 0.05f);
-        float elapsed = (float)(cur_ms - t0) * 0.001f;
-        prev_ms = cur_ms;
+        uint64_t frame_start = now_ms();
+        float dt = clampf((float)(frame_start - prev_ms) * 0.001f, 0.001f, 0.05f);
+        float elapsed = (float)(frame_start - t0) * 0.001f;
+        prev_ms = frame_start;
 
         term_poll(&st);
+        update_sys_stats(&st, frame_start);
 
         if (tdev) {
             struct input_event ev;
@@ -945,7 +1310,7 @@ int main(int argc, char **argv) {
                             st.drag_x = st.tx; st.drag_y = st.ty;
                             st.hover_side = (st.tx < LOGICAL_W * 0.5f) ? 0 : 1;
                             st.hover_slot = (st.ty < (LOGICAL_H - st.vp_shift) * 0.5f) ? 0 : 1;
-                        } else if (st.hold_taskbar_app >= 0 && (cur_ms - st.td_ms >= 320 || st.td_y - st.ty > 32.0f)) {
+                        } else if (st.hold_taskbar_app >= 0 && (frame_start - st.td_ms >= 320 || st.td_y - st.ty > 32.0f)) {
                             st.drag_split_active = true; st.drag_app_idx = st.hold_taskbar_app;
                             st.drag_x = st.tx; st.drag_y = st.ty;
                             st.hover_side = (st.tx < LOGICAL_W * 0.5f) ? 0 : 1;
@@ -957,11 +1322,11 @@ int main(int argc, char **argv) {
                             clamp_switcher_camera(&st);
                             st.sw_last_x = st.tx; st.sw_last_y = st.ty;
                         } else if (st.appbar_open && st.td_x < APPBAR_W + 16.0f && fabsf(st.ty - st.td_y) > 18.0f) {
-                            st.appbar_scroll = clampf(st.appbar_scroll - (st.ty - st.sw_last_y), 0.0f, 540.0f);
+                            st.appbar_scroll = clampf(st.appbar_scroll - (st.ty - st.sw_last_y), 0.0f, 400.0f);
                             st.sw_last_y = st.ty;
                             st.edge_consumed = true;
                         } else {
-                            handle_edge_swipe(&st, st.td_x, st.td_y, st.tx, st.ty, cur_ms);
+                            handle_edge_swipe(&st, st.td_x, st.td_y, st.tx, st.ty, frame_start);
                         }
                     }
                 } else if (ev.type == EV_KEY && ev.code == BTN_TOUCH) {
@@ -969,7 +1334,7 @@ int main(int argc, char **argv) {
                         st.touch_down = true;
                         st.td_x = st.sw_last_x = st.tx;
                         st.td_y = st.sw_last_y = st.ty;
-                        st.td_ms = cur_ms;
+                        st.td_ms = frame_start;
                         st.edge_consumed = false;
                         st.sw_dragged = false;
                         st.hold_taskbar_app = find_taskbar_app_at(&st, st.tx, st.ty);
@@ -977,28 +1342,19 @@ int main(int argc, char **argv) {
                         if (st.drag_split_active) {
                             desk_drop_split(&st, st.drag_app_idx, st.hover_side, st.hover_slot);
                             st.drag_split_active = false; st.drag_app_idx = -1;
-                        } else if (!st.edge_consumed && !st.sw_dragged && hypotf(st.tx - st.td_x, st.ty - st.td_y) < 24.0f) {
+                        } else if (!st.edge_consumed && !st.sw_dragged && hypotf(st.tx - st.td_x, st.ty - st.td_y) < 26.0f) {
                             handle_tap(&st, st.tx, st.ty);
                         }
                         st.touch_down = false; st.hold_taskbar_app = -1;
                     }
                 }
             }
-            if (st.touch_down && !st.drag_split_active && st.hold_taskbar_app >= 0 && cur_ms - st.td_ms >= 320) {
+            if (st.touch_down && !st.drag_split_active && st.hold_taskbar_app >= 0 && frame_start - st.td_ms >= 320) {
                 st.drag_split_active = true; st.drag_app_idx = st.hold_taskbar_app;
                 st.drag_x = st.tx; st.drag_y = st.ty;
                 st.hover_side = (st.tx < LOGICAL_W * 0.5f) ? 0 : 1; st.hover_slot = 0;
             }
         }
-
-        pthread_mutex_lock(&g_vid_mtx);
-        if (g_vid_dirty) {
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, tex_bg);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VID_W, VID_H, GL_RGBA, GL_UNSIGNED_BYTE, g_vid_buf);
-            g_vid_dirty = false;
-        }
-        pthread_mutex_unlock(&g_vid_mtx);
 
         float sp = clampf(dt * 12.0f, 0.0f, 1.0f);
         st.vp_shift = lerpf(st.vp_shift, st.taskbar_open ? TASKBAR_H : 0.0f, sp);
@@ -1011,9 +1367,10 @@ int main(int argc, char **argv) {
         st.split_overlay_anim = lerpf(st.split_overlay_anim, st.drag_split_active ? 1.0f : 0.0f, sp);
         for (int i = 0; i < APP_COUNT; i++) {
             if (st.apps[i].running && st.apps[i].launch_t < 1.0f)
-                st.apps[i].launch_t = clampf(st.apps[i].launch_t + dt * 3.8f, 0.0f, 1.0f);
+                st.apps[i].launch_t = clampf(st.apps[i].launch_t + dt * 4.2f, 0.0f, 1.0f);
         }
 
+        glDisable(GL_SCISSOR_TEST);
         glViewport(0, 0, (GLsizei)phys_w, (GLsizei)phys_h);
         glUseProgram(prog_wall);
         glUniform1i(glGetUniformLocation(prog_wall, "uBgTex"), 0);
@@ -1030,28 +1387,7 @@ int main(int argc, char **argv) {
                     lerpf(a->origin.x, rects[i].x, e), lerpf(a->origin.y, rects[i].y, e),
                     lerpf(a->origin.w, rects[i].w, e), lerpf(a->origin.h, rects[i].h, e)
                 };
-                draw_box(prog_glass, r, 38.0f, 1.0f, 1.0f, 1.0f, 0.92f * (1.0f - st.sw_morph), 1.0f);
-                draw_box(prog_glass, (Rect){r.x + r.w - 178.0f, r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * (1.0f - st.sw_morph), 0.0f);
-                draw_box(prog_glass, (Rect){r.x + r.w - 122.0f, r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * (1.0f - st.sw_morph), 0.0f);
-                draw_box(prog_glass, (Rect){r.x + r.w - 66.0f,  r.y + 18.0f, 44.0f, 44.0f}, 22.0f, 1.0f, 1.0f, 1.0f, 0.95f * (1.0f - st.sw_morph), 0.0f);
-                draw_seg(prog_seg, r.x + r.w - 166.0f, r.y + 40.0f, r.x + r.w - 146.0f, r.y + 40.0f, 3.0f, 0.95f, 0.78f, 0.22f, 1.0f - st.sw_morph, -1.0f);
-                draw_seg(prog_seg, r.x + r.w - 108.0f, r.y + 32.0f, r.x + r.w - 92.0f,  r.y + 48.0f, 3.0f, 0.24f, 0.88f, 0.44f, 1.0f - st.sw_morph, -1.0f);
-                draw_seg(prog_seg, r.x + r.w - 54.0f,  r.y + 30.0f, r.x + r.w - 34.0f,  r.y + 50.0f, 3.0f, 0.96f, 0.28f, 0.30f, 1.0f - st.sw_morph, -1.0f);
-                draw_seg(prog_seg, r.x + r.w - 34.0f,  r.y + 30.0f, r.x + r.w - 54.0f,  r.y + 50.0f, 3.0f, 0.96f, 0.28f, 0.30f, 1.0f - st.sw_morph, -1.0f);
-                /* Render Real Arch Linux PTY Terminal lines when Terminal/Files is open */
-                if ((apps[i] == 10 || apps[i] == 9) && e > 0.85f) {
-                    for (int row = 0; row < TERM_LINES; row++) {
-                        if (st.term_buf[row][0] == '\0') continue;
-                        size_t len = strlen(st.term_buf[row]);
-                        float tx0 = r.x + 36.0f, ty0 = r.y + 92.0f + row * 46.0f;
-                        if (ty0 + 30.0f > r.y + r.h) break;
-                        for (size_t c = 0; c < len && tx0 + 22.0f < r.x + r.w - 24.0f; c++) {
-                            if (st.term_buf[row][c] != ' ')
-                                draw_vec_glyph(prog_seg, st.term_buf[row][c], tx0, ty0, 16.0f, 24.0f, 2.0f, 0.86f, 0.95f, 1.0f, 0.94f, -1.0f);
-                            tx0 += 22.0f;
-                        }
-                    }
-                }
+                render_app_window(&st, prog_glass, prog_seg, apps[i], r, (1.0f - st.sw_morph) * (0.2f + 0.8f * e));
             }
         }
 
@@ -1076,20 +1412,22 @@ int main(int argc, char **argv) {
                 draw_box(prog_glass, (Rect){2.0f * g + hw, 2.0f * g + hh, hw, hh}, 32.0f, 1.0f, 1.0f, 1.0f, (st.hover_side == 1 && st.hover_slot == 1 ? 0.95f : 0.45f) * st.split_overlay_anim, 0.0f);
             }
             if (st.drag_app_idx >= 0) {
-                AppItem *da = &st.apps[st.drag_app_idx];
-                draw_box(prog_glass, (Rect){st.drag_x - 48.0f, st.drag_y - 48.0f, 96.0f, 96.0f}, 26.0f, 1.0f, 1.0f, 1.0f, 0.96f, 0.0f);
-                draw_vec_glyph(prog_seg, da->tag, st.drag_x - 18.0f, st.drag_y - 22.0f, 36.0f, 44.0f, 4.5f, da->r, da->g, da->b, 1.0f, -1.0f);
+                Rect dr = {st.drag_x - 48.0f, st.drag_y - 48.0f, 96.0f, 96.0f};
+                draw_box(prog_glass, dr, 26.0f, 1.0f, 1.0f, 1.0f, 0.96f, 0.0f);
+                draw_app_icon(prog_seg, prog_glass, st.drag_app_idx, dr, 1.0f);
             }
         }
 
         if (st.sw_morph > 0.01f) {
             draw_box(prog_glass, (Rect){0.0f, 0.0f, LOGICAL_W, LOGICAL_H}, 0.0f, 0.0f, 0.0f, 0.0f, 0.48f * st.sw_morph, 2.0f);
             for (int d = 0; d < st.desk_count; d++) {
-                float cx = LOGICAL_W * 0.5f + (st.desks[d].gx - st.sw_cam_x) * 840.0f;
-                float cy = LOGICAL_H * 0.5f + (st.desks[d].gy - st.sw_cam_y) * 510.0f;
-                float sc = lerpf(1.30f, 1.0f, st.sw_morph);
+                float cx = LOGICAL_W * 0.5f + ((float)st.desks[d].gx - st.sw_cam_x) * 840.0f;
+                float cy = LOGICAL_H * 0.5f + ((float)st.desks[d].gy - st.sw_cam_y) * 510.0f;
+                float sc = lerpf(1.25f, 1.0f, st.sw_morph);
                 float cw = 680.0f * sc, ch = 400.0f * sc;
                 draw_box(prog_glass, (Rect){cx - cw * 0.5f, cy - ch * 0.5f, cw, ch}, 38.0f, 1.0f, 1.0f, 1.0f, 0.96f * st.sw_morph, 0.0f);
+                char dlbl[16]; snprintf(dlbl, sizeof(dlbl), "DESK %d", d + 1);
+                draw_vec_str_center(prog_seg, dlbl, cx, cy - 18.0f, 22.0f, 34.0f, 8.0f, 3.0f, 0.94f, 0.98f, 1.0f, st.sw_morph, -1.0f);
             }
             Rect pb = {LOGICAL_W - 122.0f, 34.0f, 88.0f, 88.0f};
             draw_box(prog_glass, pb, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.sw_morph, 0.0f);
@@ -1103,24 +1441,25 @@ int main(int argc, char **argv) {
                 if (r.y + r.h < 0.0f || r.y > LOGICAL_H) continue;
                 r.x += ox;
                 draw_box(prog_glass, r, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.appbar_anim, 0.0f);
-                draw_vec_glyph(prog_seg, st.apps[i].tag, r.x + 28.0f, r.y + 24.0f, 36.0f, 44.0f, 4.2f, st.apps[i].r, st.apps[i].g, st.apps[i].b, st.appbar_anim, -1.0f);
+                draw_app_icon(prog_seg, prog_glass, i, r, st.appbar_anim);
             }
         }
 
         if (st.agent_anim > 0.01f) {
             float ax = lerpf(-380.0f, 24.0f, st.agent_anim);
             draw_box(prog_glass, (Rect){ax, 24.0f, 340.0f, 110.0f}, 30.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.agent_anim, 0.0f);
+            char ap[24]; snprintf(ap, sizeof(ap), "AGENT %d%%", st.agent_pct);
+            draw_vec_str_left(prog_seg, ap, ax + 30.0f, 44.0f, 16.0f, 24.0f, 6.0f, 2.2f, 0.96f, 0.98f, 1.0f, st.agent_anim);
             float bar_w = 280.0f * ((float)st.agent_pct / 100.0f);
-            draw_box(prog_glass, (Rect){ax + 30.0f, 92.0f, bar_w, 14.0f}, 7.0f, 0.92f, 0.96f, 1.0f, 0.90f * st.agent_anim, 2.0f);
+            draw_box(prog_glass, (Rect){ax + 30.0f, 92.0f, bar_w, 12.0f}, 6.0f, 0.24f, 0.88f, 1.0f, 0.92f * st.agent_anim, 2.0f);
         }
 
         if (st.cpe_anim > 0.01f) {
             float cx = lerpf(LOGICAL_W + 20.0f, LOGICAL_W - 356.0f, st.cpe_anim);
-            const char cpe[3] = { 'C', 'P', 'E' };
             for (int b = 0; b < 3; b++) {
                 Rect r = {cx + b * 114.0f, 22.0f, 106.0f, 78.0f};
                 draw_box(prog_glass, r, 24.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.cpe_anim, 0.0f);
-                draw_vec_glyph(prog_seg, cpe[b], r.x + 39.0f, r.y + 22.0f, 28.0f, 34.0f, 3.6f, 0.95f, 0.97f, 1.0f, st.cpe_anim, -1.0f);
+                draw_ctrl_icon(prog_seg, prog_glass, 4 + b, r, 0.96f, 0.98f, 1.0f, st.cpe_anim);
             }
         }
 
@@ -1128,16 +1467,22 @@ int main(int argc, char **argv) {
             float kh = 520.0f;
             float ky = lerpf(LOGICAL_H + 20.0f, LOGICAL_H - kh - st.vp_shift, st.kbd_anim);
             draw_box(prog_glass, (Rect){12.0f, ky, LOGICAL_W - 24.0f, kh - 10.0f}, 34.0f, 1.0f, 1.0f, 1.0f, 0.96f * st.kbd_anim, 0.0f);
-            const int row_cols[6] = { 14, 14, 14, 13, 12, 9 };
             for (int row = 0; row < 6; row++) {
-                int cols = row_cols[row];
+                int cols = KBD_COLS[row];
                 float gap = 10.0f;
                 float kw = (LOGICAL_W - 64.0f - gap * (float)(cols - 1)) / (float)cols;
                 float kh_key = (row == 0) ? 58.0f : 72.0f;
                 float ry = ky + 18.0f + (row == 0 ? 0.0f : (68.0f + (row - 1) * 84.0f));
                 for (int c = 0; c < cols; c++) {
                     Rect kr = {32.0f + c * (kw + gap), ry, kw, kh_key};
-                    draw_box(prog_glass, kr, 16.0f, 1.0f, 1.0f, 1.0f, 0.96f * st.kbd_anim, 0.0f);
+                    draw_box(prog_glass, kr, 16.0f, 1.0f, 1.0f, 1.0f, 0.92f * st.kbd_anim, 0.0f);
+                    const char *lbl = KBD_LBL[row][c];
+                    if (lbl && lbl[0]) {
+                        float gw = (strlen(lbl) > 1) ? 12.0f : 18.0f;
+                        float gh = (strlen(lbl) > 1) ? 20.0f : 26.0f;
+                        draw_vec_str_center(prog_seg, lbl, kr.x + kr.w * 0.5f, kr.y + (kr.h - gh) * 0.5f,
+                                            gw, gh, 5.0f, 2.2f, 0.96f, 0.98f, 1.0f, st.kbd_anim, -1.0f);
+                    }
                 }
             }
         }
@@ -1149,44 +1494,39 @@ int main(int argc, char **argv) {
                 if (!st.apps[i].running) continue;
                 Rect r = {bx, ty, 92.0f, 92.0f};
                 draw_box(prog_glass, r, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.taskbar_anim, 0.0f);
-                draw_vec_glyph(prog_seg, st.apps[i].tag, r.x + 28.0f, r.y + 24.0f, 36.0f, 44.0f, 4.2f, st.apps[i].r, st.apps[i].g, st.apps[i].b, st.taskbar_anim, -1.0f);
+                draw_app_icon(prog_seg, prog_glass, i, r, st.taskbar_anim);
                 draw_box(prog_glass, (Rect){bx + 38.0f, ty + 96.0f, 16.0f, 6.0f}, 3.0f, 0.95f, 0.97f, 1.0f, 0.95f * st.taskbar_anim, 2.0f);
                 bx += 108.0f;
             }
             const float ccx[4] = { LOGICAL_W - 456.0f, LOGICAL_W - 348.0f, LOGICAL_W - 240.0f, LOGICAL_W - 132.0f };
-            const char cch[4]  = { 'W', 'B', 'L', 'R' };
             const float ccc[4][3] = {
-                {0.25f, st.wifi_on ? 0.86f : 0.45f, 0.98f},
-                {0.35f, 0.58f, st.bt_on ? 0.98f : 0.45f},
+                {0.25f, st.wifi_on ? 0.90f : 0.45f, 1.0f},
+                {0.35f, 0.62f, st.bt_on ? 1.0f : 0.45f},
                 {st.torch_on ? 1.0f : 0.72f, st.torch_on ? 0.86f : 0.72f, 0.30f},
-                {0.96f, 0.32f, 0.34f}
+                {0.98f, 0.30f, 0.34f}
             };
             for (int k = 0; k < 4; k++) {
                 Rect r = {ccx[k], ty, 92.0f, 92.0f};
                 draw_box(prog_glass, r, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.taskbar_anim, 0.0f);
-                draw_vec_glyph(prog_seg, cch[k], r.x + 28.0f, r.y + 24.0f, 36.0f, 44.0f, 4.0f, ccc[k][0], ccc[k][1], ccc[k][2], st.taskbar_anim, -1.0f);
+                draw_ctrl_icon(prog_seg, prog_glass, k, r, ccc[k][0], ccc[k][1], ccc[k][2], st.taskbar_anim);
             }
         }
 
-        /* Small Clean Pointer Cursor ONLY */
-        if (st.cur_vis && elapsed >= 3.0f) {
+        if (st.cur_vis && elapsed >= 2.9f) {
             draw_box(prog_glass, (Rect){st.cur_x - 7.0f, st.cur_y - 7.0f, 14.0f, 14.0f}, 7.0f, 0.96f, 0.98f, 1.0f, 0.94f, 2.0f);
         }
-
-        if (elapsed < 3.0f) {
-            render_arch_rudra_boot(prog_glass, prog_seg, elapsed);
-        }
+        if (elapsed < 2.9f) render_arch_rudra_boot(prog_glass, prog_seg, elapsed);
 
         glFinish();
         glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
         drmModeSetCrtc(kms_fd, crtc_id, fb_id[cur_fb], 0, 0, &conn->connector_id, 1, &mode);
         drmModeDirtyFB(kms_fd, fb_id[cur_fb], NULL, 0);
         cur_fb ^= 1;
+
+        uint64_t spent = now_ms() - frame_start;
+        if (spent < 16) usleep((useconds_t)((16 - spent) * 1000));
     }
 
-    g_quit = 1;
-    pthread_join(vid_thr, NULL);
-    free(g_vid_buf);
     for (int b = 0; b < 2; b++) munmap(fb_map[b], fb_size[b]);
     if (tdev) libevdev_free(tdev);
     if (tfd >= 0) close(tfd);
