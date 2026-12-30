@@ -21,7 +21,7 @@
 #include <gbm.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
-#include <libevdev/libevdev.h>
+#include <libevdev-1.0/libevdev/libevdev.h>
 
 #define LOGICAL_W 2340.0f
 #define LOGICAL_H 1080.0f
