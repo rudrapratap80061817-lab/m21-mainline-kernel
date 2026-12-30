@@ -641,6 +641,7 @@ static void draw_vec_str(GLuint prog, const char *txt, float cx, float y, float 
     }
 }
 
+static void draw_box(GLuint prog, Rect r, float rad, float cr, float cg, float cb, float ca, float mode, float t);
 static void render_arch_rudra_boot(GLuint prog_glass, GLuint prog_seg, float t) {
     float fade = (t < 2.7f) ? 1.0f : clampf(1.0f - (t - 2.7f) / 0.8f, 0.0f, 1.0f);
     float intro = ease_out_cubic(clampf(t / 0.9f, 0.0f, 1.0f));
