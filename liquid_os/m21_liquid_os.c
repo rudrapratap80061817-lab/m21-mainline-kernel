@@ -15,6 +15,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/reboot.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -1193,6 +1194,24 @@ static int open_touch_device(struct libevdev **out_dev) {
     return -1;
 }
 
+static int open_power_device(struct libevdev **out_dev) {
+    for (int i = 0; i < 16; i++) {
+        char path[64]; snprintf(path, sizeof(path), "/dev/input/event%d", i);
+        int fd = open(path, O_RDONLY | O_NONBLOCK);
+        if (fd < 0) continue;
+        struct libevdev *dev = NULL;
+        if (libevdev_new_from_fd(fd, &dev) == 0) {
+            if (libevdev_has_event_code(dev, EV_KEY, 194) ||
+                libevdev_has_event_code(dev, EV_KEY, KEY_POWER)) {
+                *out_dev = dev; return fd;
+            }
+            libevdev_free(dev);
+        }
+        close(fd);
+    }
+    return -1;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "--self-test") == 0) return run_self_test();
     signal(SIGINT, on_sig); signal(SIGTERM, on_sig);
@@ -1275,6 +1294,10 @@ int main(int argc, char **argv) {
 
     struct libevdev *tdev = NULL;
     int tfd = open_touch_device(&tdev);
+    struct libevdev *pdev = NULL;
+    int pfd = open_power_device(&pdev);
+    bool pwr_held = false;
+    uint64_t pwr_down_ms = 0;
     int raw_x = 0, raw_y = 0, max_x = 1080, max_y = 2340;
     if (tdev) {
         const struct input_absinfo *ax = libevdev_get_abs_info(tdev, ABS_MT_POSITION_X);
@@ -1295,6 +1318,24 @@ int main(int argc, char **argv) {
 
         term_poll(&st);
         update_sys_stats(&st, frame_start);
+
+        if (pdev) {
+            struct input_event pev;
+            while (libevdev_next_event(pdev, LIBEVDEV_READ_FLAG_NORMAL, &pev) == LIBEVDEV_READ_STATUS_SUCCESS) {
+                if (pev.type == EV_KEY && (pev.code == 194 || pev.code == KEY_POWER)) {
+                    if (pev.value == 1) { pwr_held = true; pwr_down_ms = frame_start; }
+                    else if (pev.value == 0) { pwr_held = false; }
+                }
+            }
+            if (pwr_held && (frame_start - pwr_down_ms) >= 4800) {
+                pwr_held = false;
+                sync();
+                int rc = system("systemctl poweroff");
+                (void)rc;
+                reboot(RB_POWER_OFF);
+                g_quit = 1;
+            }
+        }
 
         if (tdev) {
             struct input_event ev;
@@ -1515,6 +1556,16 @@ int main(int argc, char **argv) {
         if (st.cur_vis && elapsed >= 2.9f) {
             draw_box(prog_glass, (Rect){st.cur_x - 7.0f, st.cur_y - 7.0f, 14.0f, 14.0f}, 7.0f, 0.96f, 0.98f, 1.0f, 0.94f, 2.0f);
         }
+        if (pwr_held && (frame_start - pwr_down_ms) >= 250) {
+            float prog = clampf((float)(frame_start - pwr_down_ms) / 4800.0f, 0.0f, 1.0f);
+            int rem = 5 - (int)((frame_start - pwr_down_ms) / 1000);
+            if (rem < 1) rem = 1;
+            char plbl[32]; snprintf(plbl, sizeof(plbl), "POWER OFF IN %d", rem);
+            Rect pr = {LOGICAL_W * 0.5f - 260.0f, 36.0f, 520.0f, 108.0f};
+            draw_box(prog_glass, pr, 28.0f, 1.0f, 1.0f, 1.0f, 0.96f, 0.0f);
+            draw_vec_str_center(prog_seg, plbl, LOGICAL_W * 0.5f, 56.0f, 18.0f, 28.0f, 6.0f, 2.4f, 0.98f, 0.34f, 0.34f, 1.0f, -1.0f);
+            draw_box(prog_glass, (Rect){pr.x + 36.0f, pr.y + 78.0f, (pr.w - 72.0f) * prog, 12.0f}, 6.0f, 0.98f, 0.28f, 0.30f, 0.95f, 2.0f);
+        }
         if (elapsed < 2.9f) render_arch_rudra_boot(prog_glass, prog_seg, elapsed);
 
         glFinish();
@@ -1530,5 +1581,7 @@ int main(int argc, char **argv) {
     for (int b = 0; b < 2; b++) munmap(fb_map[b], fb_size[b]);
     if (tdev) libevdev_free(tdev);
     if (tfd >= 0) close(tfd);
+    if (pdev) libevdev_free(pdev);
+    if (pfd >= 0) close(pfd);
     return 0;
 }
