@@ -501,7 +501,7 @@ static void handle_kbd_tap(ShellState *st, float x, float y) {
     float ky = LOGICAL_H - kh - st->vp_shift;
     if (y < ky || y > ky + kh) return;
     static const char *rows[6] = {
-        "\x1b1234567890-=\x7f",
+        "\x1b" "1234567890-=\x7f",
         "`1234567890-=\x7f",
         "\tqwertyuiop[]\\",
         "asdfghjkl;'\n\n",
