@@ -25,6 +25,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <libevdev-1.0/libevdev/libevdev.h>
+#include <linux/uinput.h>
 
 #define LOGICAL_W 2340.0f
 #define LOGICAL_H 1080.0f
@@ -644,7 +645,7 @@ static uint32_t g_kbd_hold_kc = 0;
 static uint64_t g_kbd_hold_ms = 0, g_kbd_rep_ms = 0;
 
 static void send_key_to_focused(ShellState *st, char ch) {
-    if (g_wlvk) { wl_vk_send_char(ch); return; }
+    if (g_uinput_fd >= 0 || g_wlvk) { wl_vk_send_char(ch); return; }
     if (ch == 0) return;
     if (st->focused_app == APP_NOTES) {
         size_t len = strlen(st->note_buf);
@@ -679,7 +680,7 @@ static void handle_kbd_tap(ShellState *st, float x, float y) {
             bool is_ltr = (row == 1 && c >= 1 && c <= 10) || (row == 2 && c >= 1 && c <= 9) || (row == 3 && c >= 1 && c <= 7);
             bool eff_shf = is_ltr ? (g_kbd_shift ^ g_kbd_caps) : g_kbd_shift;
             uint32_t mod = (eff_shf ? 1u : 0u) | (g_kbd_ctrl ? 4u : 0u) | (g_kbd_alt ? 8u : 0u);
-            if (g_wlvk && kc) wl_vk_combo(mod, kc);
+            if ((g_uinput_fd >= 0 || g_wlvk) && kc) wl_vk_combo(mod, kc);
             else if (KBD_CHAR[row][c]) send_key_to_focused(st, KBD_CHAR[row][c]);
             if (kc == 14 || kc == 111 || kc == 57 || kc == 103 || kc == 105 || kc == 106 || kc == 108) {
                 g_kbd_hold_kc = kc; g_kbd_hold_ms = now_ms(); g_kbd_rep_ms = g_kbd_hold_ms;
@@ -764,7 +765,7 @@ static void handle_tap(ShellState *st, float x, float y) {
         return;
     }
     if (st->cpe_open && y >= 20.0f && y <= 104.0f && x >= LOGICAL_W - 360.0f) {
-        if (g_wlvk) {
+        if (g_uinput_fd >= 0 || g_wlvk) {
             if (x < LOGICAL_W - 242.0f) wl_vk_combo(4, 46);
             else if (x < LOGICAL_W - 128.0f) wl_vk_combo(4, 47);
             else wl_vk_combo(0, 28);
@@ -1469,6 +1470,47 @@ static const char *G_XKB_KEYMAP =
 " };\n"
 "};\n";
 
+static int g_uinput_fd = -1;
+
+static void uinput_emit(uint16_t type, uint16_t code, int32_t val) {
+    if (g_uinput_fd < 0) return;
+    struct input_event ie;
+    memset(&ie, 0, sizeof(ie));
+    ie.type = type;
+    ie.code = code;
+    ie.value = val;
+    ssize_t _r = write(g_uinput_fd, &ie, sizeof(ie));
+    (void)_r;
+}
+
+static void uinput_kbd_init(void) {
+    if (g_uinput_fd >= 0) return;
+    int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
+    if (fd < 0) {
+        int _m = system("modprobe uinput >/dev/null 2>&1");
+        (void)_m;
+        usleep(50000);
+        fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
+    }
+    if (fd < 0) return;
+    ioctl(fd, UI_SET_EVBIT, EV_KEY);
+    ioctl(fd, UI_SET_EVBIT, EV_SYN);
+    for (int k = 1; k <= 127; k++) ioctl(fd, UI_SET_KEYBIT, k);
+    struct uinput_setup us;
+    memset(&us, 0, sizeof(us));
+    us.id.bustype = BUS_USB;
+    us.id.vendor  = 0x1234;
+    us.id.product = 0x5678;
+    us.id.version = 1;
+    snprintf(us.name, UINPUT_MAX_NAME_SIZE, "M21 Hardware Keyboard");
+    if (ioctl(fd, UI_DEV_SETUP, &us) < 0 || ioctl(fd, UI_DEV_CREATE) < 0) {
+        close(fd);
+        return;
+    }
+    g_uinput_fd = fd;
+    usleep(120000);
+}
+
 static void wl_vk_init_keymap(void) {
     if (!g_wlvk) return;
     size_t len = strlen(G_XKB_KEYMAP) + 1;
@@ -1482,6 +1524,27 @@ static void wl_vk_init_keymap(void) {
 }
 
 static void wl_vk_combo(uint32_t mods, uint32_t keycode) {
+    if (g_uinput_fd >= 0) {
+        if (mods & 1)  uinput_emit(EV_KEY, 42, 1);
+        if (mods & 4)  uinput_emit(EV_KEY, 29, 1);
+        if (mods & 8)  uinput_emit(EV_KEY, 56, 1);
+        if (mods & 64) uinput_emit(EV_KEY, 125, 1);
+        if (mods) { uinput_emit(EV_SYN, SYN_REPORT, 0); usleep(5000); }
+        uinput_emit(EV_KEY, (uint16_t)keycode, 1);
+        uinput_emit(EV_SYN, SYN_REPORT, 0);
+        usleep(8000);
+        uinput_emit(EV_KEY, (uint16_t)keycode, 0);
+        uinput_emit(EV_SYN, SYN_REPORT, 0);
+        if (mods) {
+            usleep(5000);
+            if (mods & 64) uinput_emit(EV_KEY, 125, 0);
+            if (mods & 8)  uinput_emit(EV_KEY, 56, 0);
+            if (mods & 4)  uinput_emit(EV_KEY, 29, 0);
+            if (mods & 1)  uinput_emit(EV_KEY, 42, 0);
+            uinput_emit(EV_SYN, SYN_REPORT, 0);
+        }
+        return;
+    }
     if (!g_wlvk || !g_wldpy) return;
     uint32_t ts = (uint32_t)now_ms();
     if (mods) {
@@ -1495,7 +1558,7 @@ static void wl_vk_combo(uint32_t mods, uint32_t keycode) {
     }
     ts = (uint32_t)now_ms();
     zwp_virtual_keyboard_v1_key(g_wlvk, ts, keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
-    wl_display_flush(g_wldpy); usleep(2500);
+    wl_display_flush(g_wldpy); usleep(8000);
     ts = (uint32_t)now_ms();
     zwp_virtual_keyboard_v1_key(g_wlvk, ts, keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
     wl_display_flush(g_wldpy);
@@ -1532,7 +1595,7 @@ static void wl_goto_desktop(int d) {
 }
 
 static void wl_vk_send_char(char ch) {
-    if (!g_wlvk) return;
+    if (g_uinput_fd < 0 && !g_wlvk) return;
     uint32_t mod = 0, kc = 0;
     if (ch >= 'A' && ch <= 'Z') { mod = 1; ch = (char)(ch - 'A' + 'a'); }
     static const char *row1 = "1234567890-=";
@@ -1805,6 +1868,7 @@ static bool wl_init_backend(uint32_t pw, uint32_t ph, uint8_t *fb_map[2], uint64
     zwlr_layer_surface_v1_set_keyboard_interactivity(g_hudlsurf, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
     zwlr_layer_surface_v1_add_listener(g_hudlsurf, &g_wlls_l, NULL);
     wl_surface_commit(g_hudsurf);
+    uinput_kbd_init();
     if (g_vk_mgr && g_wlseat) { g_wlvk = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(g_vk_mgr, g_wlseat); wl_vk_init_keymap(); }
     wl_display_roundtrip(g_wldpy);
     for (int b = 0; b < 2; b++) {
@@ -2039,7 +2103,7 @@ int main(int argc, char **argv) {
                         st.last_input_ms = frame_start;
                         st.hold_taskbar_app = find_taskbar_app_at(&st, st.tx, st.ty);
                         st.win_drag_app = -1; st.win_drag_fs_mode = false;
-                        if (st.kbd_open && !st.switcher_open && st.tx >= 44.0f && st.tx <= LOGICAL_W - 44.0f && st.ty >= LOGICAL_H - 600.0f - st.vp_shift && st.ty < LOGICAL_H - 44.0f - st.vp_shift) {
+                        if (st.kbd_open && !st.switcher_open && st.tx >= 44.0f && st.tx <= LOGICAL_W - 44.0f && st.ty >= LOGICAL_H - 600.0f - st.vp_shift && st.ty < LOGICAL_H - 24.0f - st.vp_shift) {
                             handle_kbd_tap(&st, st.tx, st.ty);
                             st.edge_consumed = true;
                         }
@@ -2066,7 +2130,7 @@ int main(int argc, char **argv) {
                 }
             }
             if (st.touch_down && st.kbd_open && g_kbd_hold_kc && frame_start >= g_kbd_hold_ms + 300 && frame_start >= g_kbd_rep_ms + 42) {
-                if (g_wlvk) wl_vk_combo(0, g_kbd_hold_kc);
+                if (g_uinput_fd >= 0 || g_wlvk) wl_vk_combo(0, g_kbd_hold_kc);
                 g_kbd_rep_ms = frame_start; g_kbd_fl_ms = frame_start; g_hud_dirty = true;
             }
             if (st.touch_down && !st.drag_split_active && st.hold_taskbar_app >= 0 && frame_start - st.td_ms >= 320) {
