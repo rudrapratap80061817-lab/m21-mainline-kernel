@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
 sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 pacman-key --init
 pacman-key --populate archlinuxarm
