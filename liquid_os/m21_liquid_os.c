@@ -644,6 +644,8 @@ static const char KBD_CHAR[6][14] = {
 static bool g_kbd_shift = false, g_kbd_caps = false, g_kbd_ctrl = false, g_kbd_alt = false;
 static int g_kbd_fl_r = -1, g_kbd_fl_c = -1;
 static uint64_t g_kbd_fl_ms = 0;
+static uint32_t g_kbd_hold_kc = 0;
+static uint64_t g_kbd_hold_ms = 0, g_kbd_rep_ms = 0;
 
 static void send_key_to_focused(ShellState *st, char ch) {
     if (g_wlvk) { wl_vk_send_char(ch); return; }
@@ -683,6 +685,11 @@ static void handle_kbd_tap(ShellState *st, float x, float y) {
             uint32_t mod = (eff_shf ? 1u : 0u) | (g_kbd_ctrl ? 4u : 0u) | (g_kbd_alt ? 8u : 0u);
             if (g_wlvk && kc) wl_vk_combo(mod, kc);
             else if (KBD_CHAR[row][c]) send_key_to_focused(st, KBD_CHAR[row][c]);
+            if (kc == 14 || kc == 111 || kc == 57 || kc == 103 || kc == 105 || kc == 106 || kc == 108) {
+                g_kbd_hold_kc = kc; g_kbd_hold_ms = now_ms(); g_kbd_rep_ms = g_kbd_hold_ms;
+            } else {
+                g_kbd_hold_kc = 0;
+            }
             g_kbd_shift = false; g_kbd_ctrl = false; g_kbd_alt = false;
             return;
         }
@@ -1488,17 +1495,15 @@ static void wl_vk_combo(uint32_t mods, uint32_t keycode) {
         if (mods & 64) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 125, WL_KEYBOARD_KEY_STATE_PRESSED);
         zwp_virtual_keyboard_v1_modifiers(g_wlvk, mods, 0, 0, 0);
         wl_display_flush(g_wldpy);
-        usleep(8000);
+        usleep(3000);
     }
     ts = (uint32_t)now_ms();
     zwp_virtual_keyboard_v1_key(g_wlvk, ts, keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
-    wl_display_flush(g_wldpy);
-    usleep(12000);
-    ts = (uint32_t)now_ms();
+    if (mods) { wl_display_flush(g_wldpy); usleep(3000); }
     zwp_virtual_keyboard_v1_key(g_wlvk, ts, keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
     wl_display_flush(g_wldpy);
     if (mods) {
-        usleep(6000);
+        usleep(3000);
         ts = (uint32_t)now_ms();
         zwp_virtual_keyboard_v1_modifiers(g_wlvk, 0, 0, 0, 0);
         if (mods & 64) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 125, WL_KEYBOARD_KEY_STATE_RELEASED);
@@ -2037,6 +2042,10 @@ int main(int argc, char **argv) {
                         st.last_input_ms = frame_start;
                         st.hold_taskbar_app = find_taskbar_app_at(&st, st.tx, st.ty);
                         st.win_drag_app = -1; st.win_drag_fs_mode = false;
+                        if (st.kbd_open && !st.switcher_open && st.ty >= LOGICAL_H - 576.0f - st.vp_shift && st.ty < LOGICAL_H - st.vp_shift) {
+                            handle_kbd_tap(&st, st.tx, st.ty);
+                            st.edge_consumed = true;
+                        }
                         if (!st.switcher_open && !st.kbd_open && st.hold_taskbar_app < 0) {
                             int wapps[4]; Rect wrects[4];
                             int wn = compute_tile_rects(&st.desks[st.active_desk], st.vp_shift, wapps, wrects);
@@ -2055,9 +2064,13 @@ int main(int argc, char **argv) {
                         } else if (!st.edge_consumed && !st.sw_dragged && hypotf(st.tx - st.td_x, st.ty - st.td_y) < 26.0f) {
                             handle_tap(&st, st.tx, st.ty);
                         }
-                        st.touch_down = false; st.hold_taskbar_app = -1; st.win_drag_app = -1; st.last_input_ms = frame_start;
+                        st.touch_down = false; st.hold_taskbar_app = -1; st.win_drag_app = -1; g_kbd_hold_kc = 0; st.last_input_ms = frame_start;
                     }
                 }
+            }
+            if (st.touch_down && st.kbd_open && g_kbd_hold_kc && frame_start >= g_kbd_hold_ms + 300 && frame_start >= g_kbd_rep_ms + 42) {
+                if (g_wlvk) wl_vk_combo(0, g_kbd_hold_kc);
+                g_kbd_rep_ms = frame_start; g_kbd_fl_ms = frame_start; g_hud_dirty = true;
             }
             if (st.touch_down && !st.drag_split_active && st.hold_taskbar_app >= 0 && frame_start - st.td_ms >= 320) {
                 st.drag_split_active = true; st.drag_app_idx = st.hold_taskbar_app;
