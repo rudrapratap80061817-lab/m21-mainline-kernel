@@ -23,7 +23,7 @@ jobs:
           sudo mount -t proc proc /tmp/alarm/proc
           sudo mount -t sysfs sys /tmp/alarm/sys
           sudo chroot /tmp/alarm /bin/bash -euo pipefail -c '
-            sed -i "s/^CheckSpace/#CheckSpace/" /etc/pacman.conf
+            sed -i "s/^CheckSpace/#CheckSpace/" /etc/pacman.conf && sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
             pacman-key --init
             pacman-key --populate archlinuxarm
             find /usr /etc -mindepth 1 \( -type f -o -type l \) | sed "s|^/||" | sort > /tmp/before.txt
