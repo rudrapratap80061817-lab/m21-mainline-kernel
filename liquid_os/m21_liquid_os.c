@@ -134,6 +134,7 @@ typedef struct {
     char pending_real_cmd[512];
 } ShellState;
 static struct zwp_virtual_keyboard_v1 *g_wlvk = NULL;
+static int g_uinput_fd = -1;
 static bool g_hud_dirty = true;
 static ShellState *g_st_ptr = NULL;
 static void wl_vk_combo(uint32_t mods, uint32_t keycode);
@@ -1469,8 +1470,6 @@ static const char *G_XKB_KEYMAP =
 "  modifier_map Shift { <LFSH> }; modifier_map Control { <LCTL> }; modifier_map Mod1 { <LALT> }; modifier_map Mod4 { <LWIN> };\n"
 " };\n"
 "};\n";
-
-static int g_uinput_fd = -1;
 
 static void uinput_emit(uint16_t type, uint16_t code, int32_t val) {
     if (g_uinput_fd < 0) return;
