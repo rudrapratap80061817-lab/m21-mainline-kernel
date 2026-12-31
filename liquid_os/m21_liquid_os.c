@@ -134,6 +134,7 @@ typedef struct {
 } ShellState;
 static struct zwp_virtual_keyboard_v1 *g_wlvk = NULL;
 static bool g_hud_dirty = true;
+static ShellState *g_st_ptr = NULL;
 static void wl_vk_combo(uint32_t mods, uint32_t keycode);
 static void wl_goto_desktop(int d);
 static void wl_vk_send_char(char ch);
@@ -1356,7 +1357,6 @@ typedef struct {
     bool active;
 } TopWin;
 static TopWin g_tops[32];
-static ShellState *g_st_ptr = NULL;
 
 static const char *G_XKB_KEYMAP =
 "xkb_keymap {\n"
@@ -1806,7 +1806,7 @@ int main(int argc, char **argv) {
         if (ay && ay->maximum > 0) max_y = ay->maximum;
     }
 
-    ShellState st; init_state(&st);
+    ShellState st; init_state(&st); g_st_ptr = &st;
     uint64_t t0 = now_ms(), prev_ms = t0;
     int cur_fb = 0;
 

@@ -19,6 +19,7 @@ code = code.replace(inc_anchor, inc_add, 1)
 code = code.replace("} ShellState;", """} ShellState;
 static struct zwp_virtual_keyboard_v1 *g_wlvk = NULL;
 static bool g_hud_dirty = true;
+static ShellState *g_st_ptr = NULL;
 static void wl_vk_combo(uint32_t mods, uint32_t keycode);
 static void wl_goto_desktop(int d);
 static void wl_vk_send_char(char ch);
@@ -45,7 +46,6 @@ typedef struct {
     bool active;
 } TopWin;
 static TopWin g_tops[32];
-static ShellState *g_st_ptr = NULL;
 
 static const char *G_XKB_KEYMAP =
 "xkb_keymap {\n"
@@ -387,7 +387,7 @@ assert tb_old in code, "missing taskbar tap block"
 code = code.replace(tb_old, tb_new, 1)
 
 # 11. Set g_st_ptr = &st after init_state(&st) and skip fake Liquid OS app windows in wl_mode
-code = code.replace("init_state(&st);", "init_state(&st); g_st_ptr = &st;", 1)
+code = code.replace("init_state(&st);", "init_state(&st); g_st_ptr = &st;")
 code = code.replace(
     "render_app_window(&st, prog_glass, prog_seg, apps[i], r,",
     "if (!wl_mode) render_app_window(&st, prog_glass, prog_seg, apps[i], r,",
