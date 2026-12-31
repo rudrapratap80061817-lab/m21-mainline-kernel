@@ -1747,14 +1747,12 @@ static bool wl_init_backend(uint32_t pw, uint32_t ph, uint8_t *fb_map[2], uint64
         fb_size[b] = sz;
         struct wl_shm_pool *pool = wl_shm_create_pool(g_wlshm, fd, (int)sz);
         g_wlbuf[b] = wl_shm_pool_create_buffer(pool, 0, (int)pw, (int)ph, (int)(pw * 4), WL_SHM_FORMAT_XRGB8888);
-        uint32_t hpw = pw / 2, hph = ph / 2;
-        size_t hsz = (size_t)hpw * (size_t)hph * 4;
         int hfd = memfd_create("m21-los-hud", MFD_CLOEXEC);
-        if (hfd < 0 || ftruncate(hfd, (off_t)hsz) < 0) return false;
-        g_hudmap[b] = mmap(NULL, hsz, PROT_READ | PROT_WRITE, MAP_SHARED, hfd, 0);
+        if (hfd < 0 || ftruncate(hfd, (off_t)sz) < 0) return false;
+        g_hudmap[b] = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_SHARED, hfd, 0);
         if (g_hudmap[b] == MAP_FAILED) return false;
-        struct wl_shm_pool *hp = wl_shm_create_pool(g_wlshm, hfd, (int32_t)hsz);
-        g_hudbuf[b] = wl_shm_pool_create_buffer(hp, 0, (int32_t)hpw, (int32_t)hph, (int32_t)(hpw * 4), WL_SHM_FORMAT_ARGB8888);
+        struct wl_shm_pool *hp = wl_shm_create_pool(g_wlshm, hfd, (int32_t)sz);
+        g_hudbuf[b] = wl_shm_pool_create_buffer(hp, 0, (int32_t)pw, (int32_t)ph, (int32_t)(pw * 4), WL_SHM_FORMAT_ARGB8888);
         wl_shm_pool_destroy(hp); close(hfd);
         wl_shm_pool_destroy(pool);
         close(fd);
@@ -2070,7 +2068,6 @@ int main(int argc, char **argv) {
                 continue;
             }
             g_hud_dirty = false;
-            glViewport(0, 0, (GLsizei)(phys_w / 2), (GLsizei)(phys_h / 2));
             glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
             glClear(GL_COLOR_BUFFER_BIT);
@@ -2245,12 +2242,11 @@ int main(int argc, char **argv) {
         glFinish();
         if (!wl_mode) glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
         if (wl_mode) {
-            glReadPixels(0, 0, (GLsizei)(phys_w / 2), (GLsizei)(phys_h / 2), GL_RGBA, GL_UNSIGNED_BYTE, g_hudmap[cur_fb]);
-            glViewport(0, 0, (GLsizei)phys_w, (GLsizei)phys_h);
+            glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, g_hudmap[cur_fb]);
             wl_surface_set_buffer_transform(g_hudsurf, WL_OUTPUT_TRANSFORM_270);
-            wl_surface_set_buffer_scale(g_hudsurf, 2);
+            wl_surface_set_buffer_scale(g_hudsurf, 1);
             wl_surface_attach(g_hudsurf, g_hudbuf[cur_fb], 0, 0);
-            wl_surface_damage_buffer(g_hudsurf, 0, 0, (int32_t)(phys_w / 2), (int32_t)(phys_h / 2));
+            wl_surface_damage_buffer(g_hudsurf, 0, 0, (int32_t)phys_w, (int32_t)phys_h);
             wl_surface_commit(g_hudsurf);
             wl_display_flush(g_wldpy);
         } else {
