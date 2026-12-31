@@ -612,19 +612,38 @@ static const int KBD_COLS[6] = { 14, 14, 14, 13, 12, 7 };
 static const char *KBD_LBL[6][14] = {
     {"ESC","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","DEL"},
     {"`","1","2","3","4","5","6","7","8","9","0","-","=","BK"},
-    {"TAB","Q","W","E","R","T","Y","U","I","O","P","[","]","/"},
+    {"TAB","Q","W","E","R","T","Y","U","I","O","P","[","]","\\"},
     {"CAP","A","S","D","F","G","H","J","K","L",";","'","ENT",""},
-    {"SHF","Z","X","C","V","B","N","M",",",".","-","ENT","",""},
-    {"CTR","ALT","SPACE","<","^","V",">","","","","","","",""}
+    {"SHF","Z","X","C","V","B","N","M",",",".","/","^","",""},
+    {"CTR","ALT","SUP","SPACE","<","V",">","","","","","","",""}
+};
+static const char *KBD_LBL_SHF[6][14] = {
+    {"ESC","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","DEL"},
+    {"~","!","@","#","$","%","^","&","*","(",")","_","+","BK"},
+    {"TAB","Q","W","E","R","T","Y","U","I","O","P","{","}","|"},
+    {"CAP","A","S","D","F","G","H","J","K","L",":","\"","ENT",""},
+    {"SHF","Z","X","C","V","B","N","M","<",">","?","^","",""},
+    {"CTR","ALT","SUP","SPACE","<","V",">","","","","","","",""}
+};
+static const uint32_t KBD_KC[6][14] = {
+    {1,59,60,61,62,63,64,65,66,67,68,87,88,111},
+    {41,2,3,4,5,6,7,8,9,10,11,12,13,14},
+    {15,16,17,18,19,20,21,22,23,24,25,26,27,43},
+    {0,30,31,32,33,34,35,36,37,38,39,40,28,0},
+    {0,44,45,46,47,48,49,50,51,52,53,103,0,0},
+    {0,0,125,57,105,108,106,0,0,0,0,0,0,0}
 };
 static const char KBD_CHAR[6][14] = {
     {27,0,0,0,0,0,0,0,0,0,0,0,0,127},
     {'`','1','2','3','4','5','6','7','8','9','0','-','=',127},
-    {'\t','q','w','e','r','t','y','u','i','o','p','[',']','/'},
+    {'\t','q','w','e','r','t','y','u','i','o','p','[',']','\\'},
     {0,'a','s','d','f','g','h','j','k','l',';','\'','\n',0},
-    {0,'z','x','c','v','b','n','m',',','.','-','\n',0,0},
-    {0,0,' ',0,0,0,0,0,0,0,0,0,0,0}
+    {0,'z','x','c','v','b','n','m',',','.','/',0,0,0},
+    {0,0,0,' ',0,0,0,0,0,0,0,0,0,0}
 };
+static bool g_kbd_shift = false, g_kbd_caps = false, g_kbd_ctrl = false, g_kbd_alt = false;
+static int g_kbd_fl_r = -1, g_kbd_fl_c = -1;
+static uint64_t g_kbd_fl_ms = 0;
 
 static void send_key_to_focused(ShellState *st, char ch) {
     if (g_wlvk) { wl_vk_send_char(ch); return; }
@@ -641,18 +660,30 @@ static void send_key_to_focused(ShellState *st, char ch) {
 }
 
 static void handle_kbd_tap(ShellState *st, float x, float y) {
-    float kh = 520.0f;
+    float kh = 576.0f;
     float ky = LOGICAL_H - kh - st->vp_shift;
     if (y < ky || y > ky + kh) return;
     for (int row = 0; row < 6; row++) {
         int cols = KBD_COLS[row];
-        float gap = 10.0f;
-        float kw = (LOGICAL_W - 64.0f - gap * (float)(cols - 1)) / (float)cols;
-        float kh_key = (row == 0) ? 58.0f : 72.0f;
-        float ry = ky + 18.0f + (row == 0 ? 0.0f : (68.0f + (row - 1) * 84.0f));
-        if (y >= ry && y <= ry + kh_key) {
-            int c = (int)((x - 32.0f) / (kw + gap));
-            if (c >= 0 && c < cols) send_key_to_focused(st, KBD_CHAR[row][c]);
+        float gap = 12.0f;
+        float kw = (LOGICAL_W - 48.0f - gap * (float)(cols - 1)) / (float)cols;
+        float kh_key = (row == 0) ? 64.0f : 82.0f;
+        float ry = ky + 16.0f + (row == 0 ? 0.0f : (76.0f + (row - 1) * 94.0f));
+        if (y >= ry - 4.0f && y <= ry + kh_key + 4.0f) {
+            int c = (int)((x - 24.0f) / (kw + gap));
+            if (c < 0 || c >= cols) return;
+            g_kbd_fl_r = row; g_kbd_fl_c = c; g_kbd_fl_ms = now_ms(); g_hud_dirty = true;
+            if (row == 3 && c == 0) { g_kbd_caps = !g_kbd_caps; return; }
+            if (row == 4 && c == 0) { g_kbd_shift = !g_kbd_shift; return; }
+            if (row == 5 && c == 0) { g_kbd_ctrl = !g_kbd_ctrl; return; }
+            if (row == 5 && c == 1) { g_kbd_alt = !g_kbd_alt; return; }
+            uint32_t kc = KBD_KC[row][c];
+            bool is_ltr = (row == 2 && c >= 1 && c <= 10) || (row == 3 && c >= 1 && c <= 9) || (row == 4 && c >= 1 && c <= 7);
+            bool eff_shf = is_ltr ? (g_kbd_shift ^ g_kbd_caps) : g_kbd_shift;
+            uint32_t mod = (eff_shf ? 1u : 0u) | (g_kbd_ctrl ? 4u : 0u) | (g_kbd_alt ? 8u : 0u);
+            if (g_wlvk && kc) wl_vk_combo(mod, kc);
+            else if (KBD_CHAR[row][c]) send_key_to_focused(st, KBD_CHAR[row][c]);
+            g_kbd_shift = false; g_kbd_ctrl = false; g_kbd_alt = false;
             return;
         }
     }
@@ -717,12 +748,14 @@ static void handle_tap(ShellState *st, float x, float y) {
         }
         return;
     }
-    if (st->kbd_open && y >= LOGICAL_H - 520.0f - st->vp_shift && y < LOGICAL_H - st->vp_shift) {
+    if (st->kbd_open && y >= LOGICAL_H - 576.0f - st->vp_shift && y < LOGICAL_H - st->vp_shift) {
         handle_kbd_tap(st, x, y);
         return;
     }
-    if (st->agent_open && x >= 16.0f && x <= 148.0f && y >= 16.0f && y <= 148.0f) {
-        snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app 7");
+    if (st->agent_open) {
+        if (x >= 16.0f && x <= 148.0f && y >= 16.0f && y <= 148.0f) {
+            snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app agent");
+        }
         st->agent_open = false;
         g_hud_dirty = true;
         return;
@@ -999,21 +1032,20 @@ static void draw_app_icon(GLuint prog_seg, GLuint prog_glass, int icon_id, Rect 
             IS(0.68f,0.40f, 0.76f,0.56f, 3.2f, 0.18f,0.92f,0.98f);
             IS(0.76f,0.56f, 0.95f,0.56f, 3.2f, 0.18f,0.92f,0.98f);
             break;
-        case APP_CALC: /* Calculator Grid +-x= */
-            draw_box(prog_glass, (Rect){x+w*0.06f, y+h*0.04f, w*0.88f, h*0.92f}, 10.0f, 0.16f, 0.18f, 0.22f, 0.88f * alpha, 2.0f);
-            draw_box(prog_glass, (Rect){x+w*0.16f, y+h*0.14f, w*0.68f, h*0.20f}, 4.0f, 0.98f, 0.60f, 0.18f, 0.95f * alpha, 2.0f);
-            IS(0.22f,0.54f, 0.42f,0.54f, 2.6f, 0.95f,0.97f,1.0f);
-            IS(0.32f,0.44f, 0.32f,0.64f, 2.6f, 0.95f,0.97f,1.0f);
-            IS(0.58f,0.54f, 0.78f,0.54f, 2.6f, 0.95f,0.97f,1.0f);
-            IS(0.22f,0.78f, 0.42f,0.78f, 2.6f, 0.98f,0.60f,0.18f);
-            IS(0.58f,0.74f, 0.78f,0.74f, 2.6f, 0.98f,0.60f,0.18f);
-            IS(0.58f,0.84f, 0.78f,0.84f, 2.6f, 0.98f,0.60f,0.18f);
+        case APP_CALC: /* Kate Code Editor </> */
+            draw_box(prog_glass, (Rect){x+w*0.04f, y+h*0.08f, w*0.92f, h*0.84f}, 10.0f, 0.10f, 0.16f, 0.28f, 0.94f * alpha, 2.0f);
+            IS(0.32f,0.32f, 0.14f,0.50f, 3.0f, 0.26f,0.84f,1.00f);
+            IS(0.14f,0.50f, 0.32f,0.68f, 3.0f, 0.26f,0.84f,1.00f);
+            IS(0.56f,0.28f, 0.44f,0.72f, 3.0f, 0.98f,0.76f,0.24f);
+            IS(0.68f,0.32f, 0.86f,0.50f, 3.0f, 0.26f,0.84f,1.00f);
+            IS(0.86f,0.50f, 0.68f,0.68f, 3.0f, 0.26f,0.84f,1.00f);
             break;
-        case APP_NOTES: /* Yellow Notepad */
-            draw_box(prog_glass, (Rect){x+w*0.10f, y+h*0.04f, w*0.80f, h*0.92f}, 8.0f, 0.98f, 0.88f, 0.32f, 0.95f * alpha, 2.0f);
-            IS(0.22f,0.32f, 0.78f,0.32f, 2.4f, 0.22f,0.20f,0.14f);
-            IS(0.22f,0.52f, 0.78f,0.52f, 2.4f, 0.22f,0.20f,0.14f);
-            IS(0.22f,0.72f, 0.60f,0.72f, 2.4f, 0.22f,0.20f,0.14f);
+        case APP_NOTES: /* VLC Traffic Cone */
+            draw_box(prog_glass, (Rect){x+w*0.08f, y+h*0.76f, w*0.84f, h*0.16f}, 5.0f, 0.98f, 0.46f, 0.08f, 0.96f * alpha, 2.0f);
+            IS(0.50f,0.12f, 0.20f,0.76f, 4.2f, 0.98f,0.46f,0.08f);
+            IS(0.50f,0.12f, 0.80f,0.76f, 4.2f, 0.98f,0.46f,0.08f);
+            IS(0.39f,0.34f, 0.61f,0.34f, 5.0f, 0.98f,0.98f,1.00f);
+            IS(0.30f,0.56f, 0.70f,0.56f, 5.0f, 0.98f,0.98f,1.00f);
             break;
         case APP_SETTINGS: /* Gear Cogwheel */
             draw_arc(prog_seg, cx, cy, w*0.26f, 0.0f, 6.283f, 10, 4.2f, 0.78f, 0.86f, 0.98f, alpha);
@@ -1023,10 +1055,14 @@ static void draw_app_icon(GLuint prog_seg, GLuint prog_glass, int icon_id, Rect 
                                    cx+cosf(a)*w*0.44f, cy+sinf(a)*h*0.44f, 3.8f, 0.78f,0.86f,0.98f, alpha, -1.0f);
             }
             break;
-        case APP_CLOCK: /* Clock Face */
-            draw_arc(prog_seg, cx, cy, w*0.42f, 0.0f, 6.283f, 12, 3.4f, 0.96f, 0.44f, 0.68f, alpha);
-            IS(0.50f,0.50f, 0.50f,0.22f, 3.0f, 0.98f,0.98f,1.0f);
-            IS(0.50f,0.50f, 0.74f,0.50f, 3.0f, 0.30f,0.92f,1.0f);
+        case APP_CLOCK: /* 3x3 All Apps Grid */
+            for (int gy = 0; gy < 3; gy++) {
+                for (int gx = 0; gx < 3; gx++) {
+                    float dx = x + w * (0.14f + gx * 0.28f);
+                    float dy = y + h * (0.14f + gy * 0.28f);
+                    draw_box(prog_glass, (Rect){dx, dy, w*0.18f, h*0.18f}, w*0.06f, 0.88f, 0.94f, 1.00f, 0.96f * alpha, 2.0f);
+                }
+            }
             break;
     }
     #undef IS
@@ -1634,7 +1670,7 @@ static void wl_update_hud_input_region(ShellState *st, bool booting) {
         wl_region_add(reg, g_wl_w / 2 - 220, 0, 440, 20);
         if (st->agent_open) wl_region_add(reg, 0, 0, 160, 160);
         if (st->taskbar_open) wl_region_add(reg, 0, g_wl_h - (int)TASKBAR_H - 8, g_wl_w, (int)TASKBAR_H + 8);
-        if (st->kbd_open) wl_region_add(reg, 0, g_wl_h - 530, g_wl_w, 530);
+        if (st->kbd_open) wl_region_add(reg, 0, g_wl_h - 586, g_wl_w, 586);
         if (st->cpe_open) wl_region_add(reg, g_wl_w - 370, 0, 370, 120);
         if (st->appbar_open) wl_region_add(reg, 0, 0, (int)APPBAR_W + 24, g_wl_h);
     }
@@ -2171,24 +2207,40 @@ int main(int argc, char **argv) {
         }
 
         if (st.kbd_anim > 0.01f) {
-            float kh = 520.0f;
+            float kh = 576.0f;
             float ky = lerpf(LOGICAL_H + 20.0f, LOGICAL_H - kh - st.vp_shift, st.kbd_anim);
-            draw_box(prog_glass, (Rect){12.0f, ky, LOGICAL_W - 24.0f, kh - 10.0f}, 34.0f, 1.0f, 1.0f, 1.0f, 0.96f * st.kbd_anim, 0.0f);
+            draw_box(prog_glass, (Rect){10.0f, ky, LOGICAL_W - 20.0f, kh - 8.0f}, 34.0f, 1.0f, 1.0f, 1.0f, 0.96f * st.kbd_anim, 0.0f);
+            float fl_a = 0.0f;
+            if (g_kbd_fl_r >= 0 && frame_start >= g_kbd_fl_ms && (frame_start - g_kbd_fl_ms) < 200) {
+                fl_a = 1.0f - (float)(frame_start - g_kbd_fl_ms) / 200.0f;
+                g_hud_dirty = true;
+            }
             for (int row = 0; row < 6; row++) {
                 int cols = KBD_COLS[row];
-                float gap = 10.0f;
-                float kw = (LOGICAL_W - 64.0f - gap * (float)(cols - 1)) / (float)cols;
-                float kh_key = (row == 0) ? 58.0f : 72.0f;
-                float ry = ky + 18.0f + (row == 0 ? 0.0f : (68.0f + (row - 1) * 84.0f));
+                float gap = 12.0f;
+                float kw = (LOGICAL_W - 48.0f - gap * (float)(cols - 1)) / (float)cols;
+                float kh_key = (row == 0) ? 64.0f : 82.0f;
+                float ry = ky + 16.0f + (row == 0 ? 0.0f : (76.0f + (row - 1) * 94.0f));
                 for (int c = 0; c < cols; c++) {
-                    Rect kr = {32.0f + c * (kw + gap), ry, kw, kh_key};
-                    draw_box(prog_glass, kr, 16.0f, 1.0f, 1.0f, 1.0f, 0.92f * st.kbd_anim, 0.0f);
-                    const char *lbl = KBD_LBL[row][c];
+                    Rect kr = {24.0f + c * (kw + gap), ry, kw, kh_key};
+                    bool mod_on = (row == 3 && c == 0 && g_kbd_caps) || (row == 4 && c == 0 && g_kbd_shift) || (row == 5 && c == 0 && g_kbd_ctrl) || (row == 5 && c == 1 && g_kbd_alt);
+                    float glow = (row == g_kbd_fl_r && c == g_kbd_fl_c) ? fl_a : 0.0f;
+                    if (mod_on && glow < 0.85f) glow = 0.85f;
+                    draw_box(prog_glass, kr, 18.0f, 1.0f, 1.0f, 1.0f, (glow > 0.05f ? 0.99f : 0.92f) * st.kbd_anim, 0.0f);
+                    if (glow > 0.02f) {
+                        float ga = glow * st.kbd_anim;
+                        float gr = mod_on ? 0.28f : 0.40f, gg = mod_on ? 0.92f : 0.94f, gb = 1.00f;
+                        draw_seg(prog_seg, kr.x + 8.0f, kr.y + 2.0f, kr.x + kr.w - 8.0f, kr.y + 2.0f, 4.0f, gr, gg, gb, ga, -1.0f);
+                        draw_seg(prog_seg, kr.x + 8.0f, kr.y + kr.h - 2.0f, kr.x + kr.w - 8.0f, kr.y + kr.h - 2.0f, 4.0f, gr, gg, gb, ga, -1.0f);
+                        draw_seg(prog_seg, kr.x + 2.0f, kr.y + 8.0f, kr.x + 2.0f, kr.y + kr.h - 8.0f, 4.0f, gr, gg, gb, ga, -1.0f);
+                        draw_seg(prog_seg, kr.x + kr.w - 2.0f, kr.y + 8.0f, kr.x + kr.w - 2.0f, kr.y + kr.h - 8.0f, 4.0f, gr, gg, gb, ga, -1.0f);
+                    }
+                    const char *lbl = g_kbd_shift ? KBD_LBL_SHF[row][c] : KBD_LBL[row][c];
                     if (lbl && lbl[0]) {
-                        float gw = (strlen(lbl) > 1) ? 12.0f : 18.0f;
-                        float gh = (strlen(lbl) > 1) ? 20.0f : 26.0f;
+                        float gw = (strlen(lbl) > 1) ? 14.0f : 20.0f;
+                        float gh = (strlen(lbl) > 1) ? 22.0f : 28.0f;
                         draw_vec_str_center(prog_seg, lbl, kr.x + kr.w * 0.5f, kr.y + (kr.h - gh) * 0.5f,
-                                            gw, gh, 5.0f, 2.2f, 0.96f, 0.98f, 1.0f, st.kbd_anim, -1.0f);
+                                            gw, gh, 5.0f, 2.4f, 0.96f, 0.98f, 1.0f, st.kbd_anim, -1.0f);
                     }
                 }
             }
@@ -2213,12 +2265,33 @@ int main(int argc, char **argv) {
                 {0.98f, 0.30f, 0.34f}
             };
             const float ex_x[3] = { LOGICAL_W - 780.0f, LOGICAL_W - 672.0f, LOGICAL_W - 564.0f };
-            const char *ex_lbl[3] = { "BRI", "VOL", "DSP" };
             const float ex_c[3][3] = { {1.00f, 0.86f, 0.28f}, {0.26f, 0.92f, 0.84f}, {0.66f, 0.62f, 1.00f} };
             for (int e = 0; e < 3; e++) {
                 Rect er = {ex_x[e], ty, 92.0f, 92.0f};
-                draw_box(prog_glass, er, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.taskbar_anim, 0.0f);
-                draw_vec_str_center(prog_seg, ex_lbl[e], er.x + er.w * 0.5f, er.y + 34.0f, 14.0f, 22.0f, 5.0f, 2.2f, ex_c[e][0], ex_c[e][1], ex_c[e][2], st.taskbar_anim, -1.0f);
+                float ecx = er.x + er.w * 0.5f, ecy = er.y + er.h * 0.5f;
+                float cr = ex_c[e][0], cg = ex_c[e][1], cb = ex_c[e][2], ta = st.taskbar_anim;
+                draw_box(prog_glass, er, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * ta, 0.0f);
+                if (e == 0) {
+                    draw_arc(prog_seg, ecx, ecy, 11.0f, 0.0f, 6.283f, 10, 3.0f, cr, cg, cb, ta);
+                    for (int ry = 0; ry < 8; ry++) {
+                        float ra = (float)ry * 0.7854f;
+                        draw_seg(prog_seg, ecx + cosf(ra)*17.0f, ecy + sinf(ra)*17.0f, ecx + cosf(ra)*24.0f, ecy + sinf(ra)*24.0f, 2.8f, cr, cg, cb, ta, -1.0f);
+                    }
+                } else if (e == 1) {
+                    draw_box(prog_glass, (Rect){ecx - 22.0f, ecy - 8.0f, 10.0f, 16.0f}, 3.0f, cr, cg, cb, ta, 2.0f);
+                    draw_seg(prog_seg, ecx - 12.0f, ecy - 8.0f, ecx + 1.0f, ecy - 18.0f, 3.0f, cr, cg, cb, ta, -1.0f);
+                    draw_seg(prog_seg, ecx - 12.0f, ecy + 8.0f, ecx + 1.0f, ecy + 18.0f, 3.0f, cr, cg, cb, ta, -1.0f);
+                    draw_seg(prog_seg, ecx + 1.0f, ecy - 18.0f, ecx + 1.0f, ecy + 18.0f, 3.0f, cr, cg, cb, ta, -1.0f);
+                    draw_arc(prog_seg, ecx + 3.0f, ecy, 11.0f, -0.85f, 0.85f, 5, 3.0f, cr, cg, cb, ta);
+                    draw_arc(prog_seg, ecx + 3.0f, ecy, 19.0f, -0.85f, 0.85f, 6, 3.0f, cr, cg, cb, ta);
+                } else {
+                    draw_seg(prog_seg, ecx - 22.0f, ecy - 17.0f, ecx + 22.0f, ecy - 17.0f, 3.0f, cr, cg, cb, ta, -1.0f);
+                    draw_seg(prog_seg, ecx + 22.0f, ecy - 17.0f, ecx + 22.0f, ecy + 10.0f, 3.0f, cr, cg, cb, ta, -1.0f);
+                    draw_seg(prog_seg, ecx + 22.0f, ecy + 10.0f, ecx - 22.0f, ecy + 10.0f, 3.0f, cr, cg, cb, ta, -1.0f);
+                    draw_seg(prog_seg, ecx - 22.0f, ecy + 10.0f, ecx - 22.0f, ecy - 17.0f, 3.0f, cr, cg, cb, ta, -1.0f);
+                    draw_seg(prog_seg, ecx, ecy + 10.0f, ecx, ecy + 19.0f, 3.0f, cr, cg, cb, ta, -1.0f);
+                    draw_seg(prog_seg, ecx - 12.0f, ecy + 19.0f, ecx + 12.0f, ecy + 19.0f, 3.2f, cr, cg, cb, ta, -1.0f);
+                }
             }
             for (int k = 0; k < 4; k++) {
                 Rect r = {ccx[k], ty, 92.0f, 92.0f};
