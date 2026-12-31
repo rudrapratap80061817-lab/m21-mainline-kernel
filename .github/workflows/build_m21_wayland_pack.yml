@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
   pack:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Build Offline Wayland + Apps Pack (Arch ARM64)
