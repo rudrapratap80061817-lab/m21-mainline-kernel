@@ -737,14 +737,12 @@ static void handle_tap(ShellState *st, float x, float y) {
         }
         return;
     }
-    if (st->appbar_open && x < 248.0f && !(y >= NOTCH_Y0 && y <= NOTCH_Y1)) {
-        for (int i = 0; i < 15; i++) {
-            int col = i % 2, row = i / 2;
-            float rx = 14.0f + col * 110.0f;
-            float ry = (row < 3) ? (20.0f + row * 108.0f) : (NOTCH_Y1 + 20.0f + (row - 3) * 108.0f);
-            Rect r = {rx, ry, 98.0f, 98.0f};
-            if (pt_in_rect(x, y, r)) {
-                snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app %d", i);
+    if (st->appbar_open && x < APPBAR_W + 16.0f && !(y >= NOTCH_Y0 && y <= NOTCH_Y1)) {
+        float vy = (y > NOTCH_Y1) ? (y - (NOTCH_Y1 - NOTCH_Y0)) : y;
+        for (int i = 0; i < APP_COUNT; i++) {
+            Rect r = get_appbar_icon_rect(i, st->appbar_scroll);
+            if (pt_in_rect(x, vy, r)) {
+                snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app %s", (i == 7) ? "apps" : (i == 6) ? "settings" : (i == 5) ? "vlc" : (i == 4) ? "kate" : (i == 3) ? "monitor" : (i == 2) ? "browser" : (i == 1) ? "dolphin" : "konsole");
                 st->appbar_open = false;
                 g_hud_dirty = true;
                 return;
@@ -1638,7 +1636,7 @@ static void wl_update_hud_input_region(ShellState *st, bool booting) {
         if (st->taskbar_open) wl_region_add(reg, 0, g_wl_h - (int)TASKBAR_H - 8, g_wl_w, (int)TASKBAR_H + 8);
         if (st->kbd_open) wl_region_add(reg, 0, g_wl_h - 530, g_wl_w, 530);
         if (st->cpe_open) wl_region_add(reg, g_wl_w - 370, 0, 370, 120);
-        if (st->appbar_open) wl_region_add(reg, 0, 0, 260, g_wl_h);
+        if (st->appbar_open) wl_region_add(reg, 0, 0, (int)APPBAR_W + 24, g_wl_h);
     }
     wl_surface_set_input_region(g_hudsurf, reg);
     wl_region_destroy(reg);
@@ -2137,25 +2135,21 @@ int main(int argc, char **argv) {
         }
 
         if (st.appbar_anim > 0.01f) {
-            float ox = lerpf(-260.0f, 0.0f, st.appbar_anim);
-            static const char *kde15[15] = {
-                "TERM","FILE","WEB","MON","KATE","VLC","SET",
-                "IMG","PDF","ARK","SHOT","SHOP","INFO","DISK","KEY"
-            };
-            static const float kc15[15][3] = {
-                {0.20f,0.92f,0.48f},{1.00f,0.78f,0.22f},{0.26f,0.64f,1.00f},{0.18f,0.90f,0.96f},
-                {0.98f,0.88f,0.30f},{1.00f,0.52f,0.18f},{0.74f,0.82f,0.94f},{0.96f,0.44f,0.68f},
-                {0.98f,0.32f,0.32f},{0.66f,0.56f,1.00f},{0.30f,0.94f,0.82f},{0.32f,0.74f,1.00f},
-                {0.82f,0.88f,0.96f},{0.98f,0.66f,0.24f},{0.46f,0.92f,0.56f}
-            };
-            for (int i = 0; i < 15; i++) {
-                int col = i % 2, row = i / 2;
-                float rx = 14.0f + col * 110.0f + ox;
-                float ry = (row < 3) ? (20.0f + row * 108.0f) : (NOTCH_Y1 + 20.0f + (row - 3) * 108.0f);
-                Rect r = {rx, ry, 98.0f, 98.0f};
-                draw_box(prog_glass, r, 24.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.appbar_anim, 0.0f);
-                draw_vec_str_center(prog_seg, kde15[i], r.x + r.w * 0.5f, r.y + 38.0f, 12.0f, 20.0f, 4.0f, 2.0f, kc15[i][0], kc15[i][1], kc15[i][2], st.appbar_anim, -1.0f);
+            float ox = lerpf(-APPBAR_W - 24.0f, 0.0f, st.appbar_anim);
+            const float bands[2][2] = { {0.0f, NOTCH_Y0}, {NOTCH_Y1, LOGICAL_H} };
+            const float yoff[2] = { 0.0f, NOTCH_Y1 - NOTCH_Y0 };
+            for (int b = 0; b < 2; b++) {
+                g_clip_y0 = bands[b][0]; g_clip_y1 = bands[b][1];
+                for (int i = 0; i < APP_COUNT; i++) {
+                    Rect r = get_appbar_icon_rect(i, st.appbar_scroll);
+                    r.y += yoff[b];
+                    if (r.y + r.h < g_clip_y0 || r.y > g_clip_y1) continue;
+                    r.x += ox;
+                    draw_box(prog_glass, r, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.appbar_anim, 0.0f);
+                    draw_app_icon(prog_seg, prog_glass, i, r, st.appbar_anim);
+                }
             }
+            g_clip_y0 = 0.0f; g_clip_y1 = LOGICAL_H;
         }
 
         if (st.agent_anim > 0.01f) {
