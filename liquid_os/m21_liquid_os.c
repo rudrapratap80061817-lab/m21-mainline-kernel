@@ -475,16 +475,6 @@ static void desk_launch_app(ShellState *st, int app_idx, Rect origin) {
         if (app_idx == APP_NOTES)   { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app notes"); return; }
         if (app_idx == APP_TERM)    { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app term"); return; }
     }
-    if (getenv("WAYLAND_DISPLAY")) {
-        for (int i = 0; i < APP_COUNT; i++) {
-            Rect sr = get_desk_shortcut_rect(i);
-            if (pt_in_rect(x, y, sr)) {
-                desk_launch_app(st, i, sr);
-                return;
-            }
-        }
-        return;
-    }
     DesktopState *d = &st->desks[st->active_desk];
     desk_remove_app(d, app_idx);
     if (desk_tile_count(d) == 0) { d->left_apps[0] = app_idx; d->left_cnt = 1; }
@@ -730,6 +720,12 @@ static void handle_tap(ShellState *st, float x, float y) {
         handle_kbd_tap(st, x, y);
         return;
     }
+    if (st->agent_open && x >= 16.0f && x <= 148.0f && y >= 16.0f && y <= 148.0f) {
+        snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app 7");
+        st->agent_open = false;
+        g_hud_dirty = true;
+        return;
+    }
     if (st->cpe_open && y >= 20.0f && y <= 104.0f && x >= LOGICAL_W - 360.0f) {
         if (g_wlvk) {
             if (x < LOGICAL_W - 242.0f) wl_vk_combo(4, 46);
@@ -773,6 +769,16 @@ static void handle_tap(ShellState *st, float x, float y) {
         if (pt_in_rect(x, y, cc_bt))    { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app bt"); st->taskbar_open = false; g_hud_dirty = true; return; }
         if (pt_in_rect(x, y, cc_torch)) { toggle_torch_hw(st); return; }
         if (pt_in_rect(x, y, cc_pwr))   { int r = system("systemctl poweroff &"); (void)r; return; }
+    }
+    if (getenv("WAYLAND_DISPLAY")) {
+        for (int i = 0; i < APP_COUNT; i++) {
+            Rect sr = get_desk_shortcut_rect(i);
+            if (pt_in_rect(x, y, sr)) {
+                desk_launch_app(st, i, sr);
+                return;
+            }
+        }
+        return;
     }
     DesktopState *d = &st->desks[st->active_desk];
     int apps[4]; Rect rects[4];
@@ -1496,8 +1502,9 @@ static int map_appid_to_idx(const char *aid) {
     if (strstr(aid, "thunar") || strstr(aid, "Thunar")) return 1;
     if (strstr(aid, "chrom") || strstr(aid, "Chrom")) return 2;
     if (strstr(aid, "lxtask") || strstr(aid, "Lxtask")) return 3;
-    if (strstr(aid, "galculator") || strstr(aid, "Galculator")) return 4;
-    if (strstr(aid, "mousepad") || strstr(aid, "Mousepad")) return 5;
+    if (strstr(aid, "nm-connection") || strstr(aid, "Nm-connection")) return 4;
+    if (strstr(aid, "blueman") || strstr(aid, "Blueman")) return 5;
+    if (strstr(aid, "pavucontrol") || strstr(aid, "Pavucontrol")) return 6;
     if (strstr(aid, "wofi")) return 7;
     return -1;
 }
@@ -1525,10 +1532,7 @@ static void sync_running_apps(void) {
     g_hud_dirty = true;
 }
 
-static void ft_title(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *t) {
-    (void)h; TopWin *tw = (TopWin*)d;
-    if (t && (strstr(t, "Settings") || strstr(t, "Wi-Fi") || strstr(t, "Bluetooth"))) { tw->app_idx = 6; sync_running_apps(); }
-}
+static void ft_title(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *t) { (void)d;(void)h;(void)t; }
 static void ft_appid(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *aid) {
     (void)h; TopWin *tw = (TopWin*)d;
     int idx = map_appid_to_idx(aid);
@@ -1600,18 +1604,18 @@ static void wl_update_hud_input_region(ShellState *st, bool booting) {
     if (!g_wlcomp || !g_hudsurf) return;
     uint32_t h = (booting ? 1u : 0u) | (st->switcher_open ? 2u : 0u) | (st->kbd_open ? 4u : 0u) |
                  (st->cpe_open ? 8u : 0u) | (st->appbar_open ? 16u : 0u) | (st->taskbar_open ? 32u : 0u) |
-                 ((uint32_t)g_wl_w << 8);
+                 (st->agent_open ? 64u : 0u) | ((uint32_t)g_wl_w << 8);
     if (h == g_last_input_region_hash) return;
     g_last_input_region_hash = h;
     struct wl_region *reg = wl_compositor_create_region(g_wlcomp);
     if (booting || st->switcher_open) {
         wl_region_add(reg, 0, 0, g_wl_w, g_wl_h);
     } else {
-        /* Edge triggers avoid top-right window close X button (y=0..60) */
         wl_region_add(reg, 0, 60, 24, g_wl_h - 120);
         wl_region_add(reg, g_wl_w - 24, 60, 24, g_wl_h - 120);
         wl_region_add(reg, 0, g_wl_h - 24, g_wl_w, 24);
         wl_region_add(reg, g_wl_w / 2 - 220, 0, 440, 20);
+        if (st->agent_open) wl_region_add(reg, 0, 0, 160, 160);
         if (st->taskbar_open) wl_region_add(reg, 0, g_wl_h - (int)TASKBAR_H - 8, g_wl_w, (int)TASKBAR_H + 8);
         if (st->kbd_open) wl_region_add(reg, 0, g_wl_h - 530, g_wl_w, 530);
         if (st->cpe_open) wl_region_add(reg, g_wl_w - 370, 0, 370, 120);
@@ -1725,12 +1729,14 @@ static bool wl_init_backend(uint32_t pw, uint32_t ph, uint8_t *fb_map[2], uint64
         fb_size[b] = sz;
         struct wl_shm_pool *pool = wl_shm_create_pool(g_wlshm, fd, (int)sz);
         g_wlbuf[b] = wl_shm_pool_create_buffer(pool, 0, (int)pw, (int)ph, (int)(pw * 4), WL_SHM_FORMAT_XRGB8888);
+        uint32_t hpw = pw / 2, hph = ph / 2;
+        size_t hsz = (size_t)hpw * (size_t)hph * 4;
         int hfd = memfd_create("m21-los-hud", MFD_CLOEXEC);
-        if (hfd < 0 || ftruncate(hfd, (off_t)sz) < 0) return false;
-        g_hudmap[b] = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_SHARED, hfd, 0);
+        if (hfd < 0 || ftruncate(hfd, (off_t)hsz) < 0) return false;
+        g_hudmap[b] = mmap(NULL, hsz, PROT_READ | PROT_WRITE, MAP_SHARED, hfd, 0);
         if (g_hudmap[b] == MAP_FAILED) return false;
-        struct wl_shm_pool *hp = wl_shm_create_pool(g_wlshm, hfd, (int32_t)sz);
-        g_hudbuf[b] = wl_shm_pool_create_buffer(hp, 0, (int32_t)pw, (int32_t)ph, (int32_t)(pw * 4), WL_SHM_FORMAT_ARGB8888);
+        struct wl_shm_pool *hp = wl_shm_create_pool(g_wlshm, hfd, (int32_t)hsz);
+        g_hudbuf[b] = wl_shm_pool_create_buffer(hp, 0, (int32_t)hpw, (int32_t)hph, (int32_t)(hpw * 4), WL_SHM_FORMAT_ARGB8888);
         wl_shm_pool_destroy(hp); close(hfd);
         wl_shm_pool_destroy(pool);
         close(fd);
@@ -2051,6 +2057,7 @@ int main(int argc, char **argv) {
             if (!g_bg_drawn) {
                 glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
                 wl_surface_set_buffer_transform(g_wlsurf, WL_OUTPUT_TRANSFORM_270);
+                wl_surface_set_buffer_scale(g_wlsurf, 1);
                 wl_surface_attach(g_wlsurf, g_wlbuf[cur_fb], 0, 0);
                 wl_surface_damage_buffer(g_wlsurf, 0, 0, (int32_t)phys_w, (int32_t)phys_h);
                 wl_surface_commit(g_wlsurf);
@@ -2061,15 +2068,17 @@ int main(int argc, char **argv) {
                 (fabsf(st.taskbar_anim - (st.taskbar_open ? 1.0f : 0.0f)) > 0.005f) ||
                 (fabsf(st.cpe_anim - (st.cpe_open ? 1.0f : 0.0f)) > 0.005f) ||
                 (fabsf(st.kbd_anim - (st.kbd_open ? 1.0f : 0.0f)) > 0.005f) ||
+                (fabsf(st.agent_anim - (st.agent_open ? 1.0f : 0.0f)) > 0.005f) ||
                 (fabsf(st.sw_morph - (st.switcher_open ? 1.0f : 0.0f)) > 0.005f);
             wl_update_hud_input_region(&st, elapsed < 2.95f);
             if (!anim_busy && !g_hud_dirty) {
                 wl_display_flush(g_wldpy);
                 struct pollfd pfd = { wl_display_get_fd(g_wldpy), POLLIN, 0 };
-                poll(&pfd, 1, 35);
+                poll(&pfd, 1, 25);
                 continue;
             }
             g_hud_dirty = false;
+            glViewport(0, 0, (GLsizei)(phys_w / 2), (GLsizei)(phys_h / 2));
             glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
             glClear(GL_COLOR_BUFFER_BIT);
@@ -2133,12 +2142,12 @@ int main(int argc, char **argv) {
         }
 
         if (st.agent_anim > 0.01f) {
-            float ax = lerpf(-380.0f, 24.0f, st.agent_anim);
-            draw_box(prog_glass, (Rect){ax, 24.0f, 340.0f, 110.0f}, 30.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.agent_anim, 0.0f);
-            char ap[24]; snprintf(ap, sizeof(ap), "AGENT %d%%", st.agent_pct);
-            draw_vec_str_left(prog_seg, ap, ax + 30.0f, 44.0f, 16.0f, 24.0f, 6.0f, 2.2f, 0.96f, 0.98f, 1.0f, st.agent_anim);
+            float ax = lerpf(-140.0f, 24.0f, st.agent_anim);
+            draw_box(prog_glass, (Rect){ax, 24.0f, 110.0f, 110.0f}, 30.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.agent_anim, 0.0f);
+            draw_vec_glyph(prog_seg, '+', ax + 28.0f, 52.0f, 54.0f, 54.0f, 5.0f, 0.96f, 0.98f, 1.0f, st.agent_anim);
+            if (0) {
             float bar_w = 280.0f * ((float)st.agent_pct / 100.0f);
-            draw_box(prog_glass, (Rect){ax + 30.0f, 92.0f, bar_w, 12.0f}, 6.0f, 0.24f, 0.88f, 1.0f, 0.92f * st.agent_anim, 2.0f);
+            draw_box(prog_glass, (Rect){ax + 30.0f, 92.0f, bar_w, 12.0f}, 6.0f, 0.24f, 0.88f, 1.0f, 0.92f * st.agent_anim, 2.0f); }
         }
 
         if (st.cpe_anim > 0.01f) {
@@ -2199,7 +2208,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (st.cur_vis) {
+        if (0 && st.cur_vis) {
             draw_box(prog_glass, (Rect){st.cur_x - 16.0f, st.cur_y - 16.0f, 32.0f, 32.0f}, 16.0f, 1.0f, 1.0f, 1.0f, 0.98f, 0.0f);
         }
         if (pwr_held && (frame_start - pwr_down_ms) >= 250) {
@@ -2217,10 +2226,12 @@ int main(int argc, char **argv) {
         glFinish();
         if (!wl_mode) glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
         if (wl_mode) {
-            glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, g_hudmap[cur_fb]);
+            glReadPixels(0, 0, (GLsizei)(phys_w / 2), (GLsizei)(phys_h / 2), GL_RGBA, GL_UNSIGNED_BYTE, g_hudmap[cur_fb]);
+            glViewport(0, 0, (GLsizei)phys_w, (GLsizei)phys_h);
             wl_surface_set_buffer_transform(g_hudsurf, WL_OUTPUT_TRANSFORM_270);
+            wl_surface_set_buffer_scale(g_hudsurf, 2);
             wl_surface_attach(g_hudsurf, g_hudbuf[cur_fb], 0, 0);
-            wl_surface_damage_buffer(g_hudsurf, 0, 0, (int32_t)phys_w, (int32_t)phys_h);
+            wl_surface_damage_buffer(g_hudsurf, 0, 0, (int32_t)(phys_w / 2), (int32_t)(phys_h / 2));
             wl_surface_commit(g_hudsurf);
             wl_display_flush(g_wldpy);
         } else {
