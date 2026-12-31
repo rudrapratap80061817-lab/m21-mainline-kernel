@@ -608,34 +608,30 @@ static void handle_edge_swipe(ShellState *st, float sx, float sy, float ex, floa
 }
 
 /* ==================== KEYBOARD DEFINITIONS ==================== */
-static const int KBD_COLS[6] = { 14, 14, 14, 13, 12, 7 };
-static const char *KBD_LBL[6][14] = {
-    {"ESC","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","DEL"},
-    {"`","1","2","3","4","5","6","7","8","9","0","-","=","BK"},
+static const int KBD_COLS[5] = { 14, 14, 13, 12, 7 };
+static const char *KBD_LBL[5][14] = {
+    {"ESC","1","2","3","4","5","6","7","8","9","0","-","=","BK"},
     {"TAB","Q","W","E","R","T","Y","U","I","O","P","[","]","\\"},
     {"CAP","A","S","D","F","G","H","J","K","L",";","'","ENT",""},
     {"SHF","Z","X","C","V","B","N","M",",",".","/","^","",""},
     {"CTR","ALT","SUP","SPACE","<","V",">","","","","","","",""}
 };
-static const char *KBD_LBL_SHF[6][14] = {
-    {"ESC","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12","DEL"},
+static const char *KBD_LBL_SHF[5][14] = {
     {"~","!","@","#","$","%","^","&","*","(",")","_","+","BK"},
     {"TAB","Q","W","E","R","T","Y","U","I","O","P","{","}","|"},
     {"CAP","A","S","D","F","G","H","J","K","L",":","\"","ENT",""},
     {"SHF","Z","X","C","V","B","N","M","<",">","?","^","",""},
     {"CTR","ALT","SUP","SPACE","<","V",">","","","","","","",""}
 };
-static const uint32_t KBD_KC[6][14] = {
-    {1,59,60,61,62,63,64,65,66,67,68,87,88,111},
-    {41,2,3,4,5,6,7,8,9,10,11,12,13,14},
+static const uint32_t KBD_KC[5][14] = {
+    {1,2,3,4,5,6,7,8,9,10,11,12,13,14},
     {15,16,17,18,19,20,21,22,23,24,25,26,27,43},
     {0,30,31,32,33,34,35,36,37,38,39,40,28,0},
     {0,44,45,46,47,48,49,50,51,52,53,103,0,0},
     {0,0,125,57,105,108,106,0,0,0,0,0,0,0}
 };
-static const char KBD_CHAR[6][14] = {
-    {27,0,0,0,0,0,0,0,0,0,0,0,0,127},
-    {'`','1','2','3','4','5','6','7','8','9','0','-','=',127},
+static const char KBD_CHAR[5][14] = {
+    {27,'1','2','3','4','5','6','7','8','9','0','-','=',127},
     {'\t','q','w','e','r','t','y','u','i','o','p','[',']','\\'},
     {0,'a','s','d','f','g','h','j','k','l',';','\'','\n',0},
     {0,'z','x','c','v','b','n','m',',','.','/',0,0,0},
@@ -662,25 +658,25 @@ static void send_key_to_focused(ShellState *st, char ch) {
 }
 
 static void handle_kbd_tap(ShellState *st, float x, float y) {
-    float kh = 576.0f;
+    float kh = 600.0f;
     float ky = LOGICAL_H - kh - st->vp_shift;
     if (y < ky || y > ky + kh) return;
-    for (int row = 0; row < 6; row++) {
+    for (int row = 0; row < 5; row++) {
         int cols = KBD_COLS[row];
-        float gap = 12.0f;
+        float gap = 14.0f;
         float kw = (LOGICAL_W - 48.0f - gap * (float)(cols - 1)) / (float)cols;
-        float kh_key = (row == 0) ? 64.0f : 82.0f;
-        float ry = ky + 16.0f + (row == 0 ? 0.0f : (76.0f + (row - 1) * 94.0f));
+        float kh_key = 102.0f;
+        float ry = ky + 16.0f + row * 114.0f;
         if (y >= ry - 4.0f && y <= ry + kh_key + 4.0f) {
             int c = (int)((x - 24.0f) / (kw + gap));
             if (c < 0 || c >= cols) return;
             g_kbd_fl_r = row; g_kbd_fl_c = c; g_kbd_fl_ms = now_ms(); g_hud_dirty = true;
-            if (row == 3 && c == 0) { g_kbd_caps = !g_kbd_caps; return; }
-            if (row == 4 && c == 0) { g_kbd_shift = !g_kbd_shift; return; }
-            if (row == 5 && c == 0) { g_kbd_ctrl = !g_kbd_ctrl; return; }
-            if (row == 5 && c == 1) { g_kbd_alt = !g_kbd_alt; return; }
-            uint32_t kc = KBD_KC[row][c];
-            bool is_ltr = (row == 2 && c >= 1 && c <= 10) || (row == 3 && c >= 1 && c <= 9) || (row == 4 && c >= 1 && c <= 7);
+            if (row == 2 && c == 0) { g_kbd_caps = !g_kbd_caps; return; }
+            if (row == 3 && c == 0) { g_kbd_shift = !g_kbd_shift; return; }
+            if (row == 4 && c == 0) { g_kbd_ctrl = !g_kbd_ctrl; return; }
+            if (row == 4 && c == 1) { g_kbd_alt = !g_kbd_alt; return; }
+            uint32_t kc = (row == 0 && c == 0 && g_kbd_shift) ? 41u : KBD_KC[row][c];
+            bool is_ltr = (row == 1 && c >= 1 && c <= 10) || (row == 2 && c >= 1 && c <= 9) || (row == 3 && c >= 1 && c <= 7);
             bool eff_shf = is_ltr ? (g_kbd_shift ^ g_kbd_caps) : g_kbd_shift;
             uint32_t mod = (eff_shf ? 1u : 0u) | (g_kbd_ctrl ? 4u : 0u) | (g_kbd_alt ? 8u : 0u);
             if (g_wlvk && kc) wl_vk_combo(mod, kc);
@@ -755,7 +751,7 @@ static void handle_tap(ShellState *st, float x, float y) {
         }
         return;
     }
-    if (st->kbd_open && y >= LOGICAL_H - 576.0f - st->vp_shift && y < LOGICAL_H - st->vp_shift) {
+    if (st->kbd_open && y >= LOGICAL_H - 600.0f - st->vp_shift && y < LOGICAL_H - st->vp_shift) {
         handle_kbd_tap(st, x, y);
         return;
     }
@@ -1499,7 +1495,8 @@ static void wl_vk_combo(uint32_t mods, uint32_t keycode) {
     }
     ts = (uint32_t)now_ms();
     zwp_virtual_keyboard_v1_key(g_wlvk, ts, keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
-    if (mods) { wl_display_flush(g_wldpy); usleep(3000); }
+    wl_display_flush(g_wldpy); usleep(2500);
+    ts = (uint32_t)now_ms();
     zwp_virtual_keyboard_v1_key(g_wlvk, ts, keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
     wl_display_flush(g_wldpy);
     if (mods) {
@@ -1707,7 +1704,7 @@ static void wl_update_hud_input_region(ShellState *st, bool booting) {
         wl_region_add(reg, g_wl_w / 2 - 220, 0, 440, 20);
         if (st->agent_open) wl_region_add(reg, 0, 0, 160, 160);
         if (st->taskbar_open) wl_region_add(reg, 0, g_wl_h - (int)TASKBAR_H - 8, g_wl_w, (int)TASKBAR_H + 8);
-        if (st->kbd_open) wl_region_add(reg, 0, g_wl_h - 586, g_wl_w, 586);
+        if (st->kbd_open) wl_region_add(reg, 0, g_wl_h - 610, g_wl_w, 610);
         if (st->cpe_open) wl_region_add(reg, g_wl_w - 370, 0, 370, 120);
         if (st->appbar_open) wl_region_add(reg, 0, 0, (int)APPBAR_W + 24, g_wl_h);
     }
@@ -2042,7 +2039,7 @@ int main(int argc, char **argv) {
                         st.last_input_ms = frame_start;
                         st.hold_taskbar_app = find_taskbar_app_at(&st, st.tx, st.ty);
                         st.win_drag_app = -1; st.win_drag_fs_mode = false;
-                        if (st.kbd_open && !st.switcher_open && st.tx >= 44.0f && st.tx <= LOGICAL_W - 44.0f && st.ty >= LOGICAL_H - 576.0f - st.vp_shift && st.ty < LOGICAL_H - 44.0f - st.vp_shift) {
+                        if (st.kbd_open && !st.switcher_open && st.tx >= 44.0f && st.tx <= LOGICAL_W - 44.0f && st.ty >= LOGICAL_H - 600.0f - st.vp_shift && st.ty < LOGICAL_H - 44.0f - st.vp_shift) {
                             handle_kbd_tap(&st, st.tx, st.ty);
                             st.edge_consumed = true;
                         }
@@ -2252,7 +2249,7 @@ int main(int argc, char **argv) {
         }
 
         if (st.kbd_anim > 0.01f) {
-            float kh = 576.0f;
+            float kh = 600.0f;
             float ky = lerpf(LOGICAL_H + 20.0f, LOGICAL_H - kh - st.vp_shift, st.kbd_anim);
             draw_box(prog_glass, (Rect){10.0f, ky, LOGICAL_W - 20.0f, kh - 8.0f}, 34.0f, 1.0f, 1.0f, 1.0f, 0.96f * st.kbd_anim, 0.0f);
             float fl_a = 0.0f;
@@ -2260,15 +2257,15 @@ int main(int argc, char **argv) {
                 fl_a = 1.0f - (float)(frame_start - g_kbd_fl_ms) / 200.0f;
                 g_hud_dirty = true;
             }
-            for (int row = 0; row < 6; row++) {
+            for (int row = 0; row < 5; row++) {
                 int cols = KBD_COLS[row];
-                float gap = 12.0f;
+                float gap = 14.0f;
                 float kw = (LOGICAL_W - 48.0f - gap * (float)(cols - 1)) / (float)cols;
-                float kh_key = (row == 0) ? 64.0f : 82.0f;
-                float ry = ky + 16.0f + (row == 0 ? 0.0f : (76.0f + (row - 1) * 94.0f));
+                float kh_key = 102.0f;
+                float ry = ky + 16.0f + row * 114.0f;
                 for (int c = 0; c < cols; c++) {
                     Rect kr = {24.0f + c * (kw + gap), ry, kw, kh_key};
-                    bool mod_on = (row == 3 && c == 0 && g_kbd_caps) || (row == 4 && c == 0 && g_kbd_shift) || (row == 5 && c == 0 && g_kbd_ctrl) || (row == 5 && c == 1 && g_kbd_alt);
+                    bool mod_on = (row == 2 && c == 0 && g_kbd_caps) || (row == 3 && c == 0 && g_kbd_shift) || (row == 4 && c == 0 && g_kbd_ctrl) || (row == 4 && c == 1 && g_kbd_alt);
                     float glow = (row == g_kbd_fl_r && c == g_kbd_fl_c) ? fl_a : 0.0f;
                     if (mod_on && glow < 0.85f) glow = 0.85f;
                     draw_box(prog_glass, kr, 18.0f, 1.0f, 1.0f, 1.0f, (glow > 0.05f ? 0.99f : 0.92f) * st.kbd_anim, 0.0f);
@@ -2282,8 +2279,8 @@ int main(int argc, char **argv) {
                     }
                     const char *lbl = g_kbd_shift ? KBD_LBL_SHF[row][c] : KBD_LBL[row][c];
                     if (lbl && lbl[0]) {
-                        float gw = (strlen(lbl) > 1) ? 14.0f : 20.0f;
-                        float gh = (strlen(lbl) > 1) ? 22.0f : 28.0f;
+                        float gw = (strlen(lbl) > 1) ? 16.0f : 24.0f;
+                        float gh = (strlen(lbl) > 1) ? 26.0f : 34.0f;
                         draw_vec_str_center(prog_seg, lbl, kr.x + kr.w * 0.5f, kr.y + (kr.h - gh) * 0.5f,
                                             gw, gh, 5.0f, 2.4f, 0.96f, 0.98f, 1.0f, st.kbd_anim, -1.0f);
                     }
