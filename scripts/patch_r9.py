@@ -479,5 +479,22 @@ commit_new = '''        if (!wl_mode) glReadPixels(0, 0, (GLsizei)phys_w, (GLsiz
 assert commit_old in code
 code = code.replace(commit_old, commit_new, 1)
 
+
+tap_anchor = "    DesktopState *d = &st->desks[st->active_desk];"
+tap_new = """    if (getenv("WAYLAND_DISPLAY")) {
+        for (int i = 0; i < APP_COUNT; i++) {
+            Rect sr = get_desk_shortcut_rect(i);
+            if (pt_in_rect(x, y, sr)) {
+                desk_launch_app(st, i, sr);
+                return;
+            }
+        }
+        return;
+    }
+    DesktopState *d = &st->desks[st->active_desk];"""
+assert tap_anchor in code
+code = code.replace(tap_anchor, tap_new, 1)
+code = code.replace('"CALC","NOTES","SET","CLK"', '"WIFI","BT","AUDIO","APPS"')
+
 open(src, "w").write(code)
 print("PATCH_R9_OK bg_fmt=", bg_fmt, "hud_fmt=", hud_fmt)

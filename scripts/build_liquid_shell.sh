@@ -5,7 +5,7 @@ sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
 grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 pacman-key --init
 pacman-key --populate archlinuxarm
-pacman -Sy --noconfirm --needed gcc pkgconf wayland wayland-protocols wlr-protocols libdrm mesa libevdev galculator lxtask
+pacman -Sy --noconfirm --needed gcc pkgconf wayland wayland-protocols wlr-protocols libdrm mesa libevdev
 
 wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml xdg-shell-client-protocol.h
 wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml xdg-shell-client-protocol.c
@@ -30,9 +30,9 @@ gcc -O3 -march=armv8-a -I/build $(pkg-config --cflags libdrm libevdev) \
 
 /build/m21-liquid-os-wl --self-test
 
-tar -czf /build/m21-apps-extra.tar.gz -C / \
-  usr/bin/galculator usr/bin/lxtask \
-  usr/share/galculator usr/share/applications/galculator.desktop \
-  usr/share/applications/lxtask.desktop 2>/dev/null || \
-tar -czf /build/m21-apps-extra.tar.gz -C / usr/bin/galculator usr/bin/lxtask
+mkdir -p /tmp/pkgcache
+pacman --cachedir /tmp/pkgcache -Sw --noconfirm \
+  networkmanager nm-connection-editor network-manager-applet \
+  blueman bluez bluez-utils pavucontrol mpv ristretto file-roller lxtask
+tar -czf /build/m21-apps-extra.tar.gz -C /tmp pkgcache
 ls -lh /build/m21-liquid-os-wl /build/m21-apps-extra.tar.gz

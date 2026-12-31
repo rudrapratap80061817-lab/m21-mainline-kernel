@@ -475,6 +475,16 @@ static void desk_launch_app(ShellState *st, int app_idx, Rect origin) {
         if (app_idx == APP_NOTES)   { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app notes"); return; }
         if (app_idx == APP_TERM)    { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app term"); return; }
     }
+    if (getenv("WAYLAND_DISPLAY")) {
+        for (int i = 0; i < APP_COUNT; i++) {
+            Rect sr = get_desk_shortcut_rect(i);
+            if (pt_in_rect(x, y, sr)) {
+                desk_launch_app(st, i, sr);
+                return;
+            }
+        }
+        return;
+    }
     DesktopState *d = &st->desks[st->active_desk];
     desk_remove_app(d, app_idx);
     if (desk_tile_count(d) == 0) { d->left_apps[0] = app_idx; d->left_cnt = 1; }
@@ -2066,7 +2076,7 @@ int main(int argc, char **argv) {
         }
         if (st.sw_morph > 0.01f) {
             draw_box(prog_glass, (Rect){0.0f, 0.0f, LOGICAL_W, LOGICAL_H}, 0.0f, 0.0f, 0.0f, 0.0f, 0.48f * st.sw_morph, 2.0f);
-            static const char *anames[8] = {"TERM","FILES","CHROME","MON","CALC","NOTES","SET","CLK"};
+            static const char *anames[8] = {"TERM","FILES","CHROME","MON","WIFI","BT","AUDIO","APPS"};
             for (int d = 0; d < st.desk_count; d++) {
                 float cx = LOGICAL_W * 0.5f + ((float)st.desks[d].gx - st.sw_cam_x) * 840.0f;
                 float cy = LOGICAL_H * 0.5f + ((float)st.desks[d].gy - st.sw_cam_y) * 510.0f;
