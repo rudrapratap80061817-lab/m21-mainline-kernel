@@ -295,7 +295,7 @@ assert init_anchor in code, "missing wl_init_backend commit"
 code = code.replace(init_anchor, init_new, 1)
 
 # Detect exact SHM format used by r6 for g_wlbuf and create matching alpha buffer for g_hudbuf
-m_fmt = re.search(r'wl_shm_pool_create_buffer\([^,]+,\s*0,\s*\(int32_t\)pw,\s*\(int32_t\)ph,\s*\(int32_t\)\(pw \* 4\),\s*(WL_SHM_FORMAT_\w+)\)', code)
+m_fmt = re.search(r'wl_shm_pool_create_buffer\([^;]+?(WL_SHM_FORMAT_\w+)\s*\)', code)
 assert m_fmt, "missing wl_shm_pool_create_buffer"
 bg_fmt = m_fmt.group(1)
 hud_fmt = bg_fmt.replace("XRGB", "ARGB").replace("XBGR", "ABGR")
@@ -427,7 +427,8 @@ commit_old = '''        glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_
             wl_surface_attach(g_wlsurf, g_wlbuf[cur_fb], 0, 0);
             wl_surface_damage_buffer(g_wlsurf, 0, 0, (int32_t)phys_w, (int32_t)phys_h);
             wl_surface_commit(g_wlsurf);'''
-commit_new = '''        if (wl_mode) {
+commit_new = '''        if (!wl_mode) glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
+        if (wl_mode) {
             glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, g_hudmap[cur_fb]);
             wl_surface_set_buffer_transform(g_hudsurf, WL_OUTPUT_TRANSFORM_270);
             wl_surface_attach(g_hudsurf, g_hudbuf[cur_fb], 0, 0);
