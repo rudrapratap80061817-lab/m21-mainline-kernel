@@ -1163,6 +1163,19 @@ static void draw_vec_glyph(GLuint prog, char ch, float x, float y, float w, floa
         case '%': S(0.85f,0.1f,0.15f,0.9f); S(0.2f,0.2f,0.3f,0.2f); S(0.7f,0.8f,0.8f,0.8f); break;
         case '_': S(0.1f,0.95f,0.9f,0.95f); break;
         case '\'': case '`': S(0.5f,0.05f,0.4f,0.3f); break;
+        case '"': S(0.32f,0.05f,0.32f,0.32f); S(0.68f,0.05f,0.68f,0.32f); break;
+        case '!': S(0.5f,0.05f,0.5f,0.68f); S(0.5f,0.88f,0.5f,0.95f); break;
+        case '@': S(0.76f,0.68f,0.36f,0.68f); S(0.36f,0.68f,0.28f,0.42f); S(0.28f,0.42f,0.62f,0.32f); S(0.62f,0.32f,0.74f,0.68f); S(0.74f,0.68f,0.95f,0.60f); S(0.95f,0.60f,0.95f,0.22f); S(0.95f,0.22f,0.68f,0.02f); S(0.68f,0.02f,0.26f,0.02f); S(0.26f,0.02f,0.05f,0.28f); S(0.05f,0.28f,0.05f,0.74f); S(0.05f,0.74f,0.30f,0.98f); S(0.30f,0.98f,0.82f,0.98f); break;
+        case '#': S(0.32f,0.05f,0.24f,0.95f); S(0.76f,0.05f,0.68f,0.95f); S(0.08f,0.34f,0.92f,0.34f); S(0.08f,0.66f,0.92f,0.66f); break;
+        case '&': S(0.88f,0.95f,0.18f,0.24f); S(0.18f,0.24f,0.46f,0.04f); S(0.46f,0.04f,0.70f,0.22f); S(0.70f,0.22f,0.12f,0.70f); S(0.12f,0.70f,0.38f,0.96f); S(0.38f,0.96f,0.88f,0.52f); break;
+        case '(': S(0.72f,0.04f,0.34f,0.32f); S(0.34f,0.32f,0.34f,0.68f); S(0.34f,0.68f,0.72f,0.96f); break;
+        case ')': S(0.28f,0.04f,0.66f,0.32f); S(0.66f,0.32f,0.66f,0.68f); S(0.66f,0.68f,0.28f,0.96f); break;
+        case '?': S(0.16f,0.24f,0.44f,0.04f); S(0.44f,0.04f,0.84f,0.18f); S(0.84f,0.18f,0.50f,0.54f); S(0.50f,0.54f,0.50f,0.70f); S(0.50f,0.88f,0.50f,0.96f); break;
+        case '~': S(0.08f,0.56f,0.34f,0.38f); S(0.34f,0.38f,0.66f,0.62f); S(0.66f,0.62f,0.92f,0.44f); break;
+        case '{': S(0.74f,0.04f,0.44f,0.16f); S(0.44f,0.16f,0.44f,0.42f); S(0.44f,0.42f,0.20f,0.50f); S(0.20f,0.50f,0.44f,0.58f); S(0.44f,0.58f,0.44f,0.84f); S(0.44f,0.84f,0.74f,0.96f); break;
+        case '}': S(0.26f,0.04f,0.56f,0.16f); S(0.56f,0.16f,0.56f,0.42f); S(0.56f,0.42f,0.80f,0.50f); S(0.80f,0.50f,0.56f,0.58f); S(0.56f,0.58f,0.56f,0.84f); S(0.56f,0.84f,0.26f,0.96f); break;
+        case '|': S(0.50f,0.04f,0.50f,0.96f); break;
+        case '\\': S(0.15f,0.05f,0.85f,0.95f); break;
         default: break;
     }
     #undef S
@@ -1424,7 +1437,8 @@ static const char *G_XKB_KEYMAP =
 "  <AC06> = 43; <AC07> = 44; <AC08> = 45; <AC09> = 46; <AC10> = 47; <AC11> = 48; <TLDE> = 49;\n"
 "  <LFSH> = 50; <BKSL> = 51; <AB01> = 52; <AB02> = 53; <AB03> = 54; <AB04> = 55;\n"
 "  <AB05> = 56; <AB06> = 57; <AB07> = 58; <AB08> = 59; <AB09> = 60; <AB10> = 61;\n"
-"  <SPCE> = 65; <LWIN> = 133; <UP> = 111; <LEFT> = 113; <RGHT> = 114; <DOWN> = 116;\n"
+"  <LALT> = 64; <SPCE> = 65; <DELE> = 119; <LWIN> = 133; <UP> = 111; <LEFT> = 113; <RGHT> = 114; <DOWN> = 116;\n"
+"  <FK01> = 67; <FK02> = 68; <FK03> = 69; <FK04> = 70; <FK05> = 71; <FK06> = 72; <FK07> = 73; <FK08> = 74; <FK09> = 75; <FK10> = 76; <FK11> = 95; <FK12> = 96;\n"
 " };\n"
 " xkb_types \"complete\" { virtual_modifiers Super;\n"
 "  type \"ONE_LEVEL\" { modifiers = none; level_name[Level1] = \"Any\"; };\n"
@@ -1433,7 +1447,9 @@ static const char *G_XKB_KEYMAP =
 " xkb_compatibility \"complete\" { interpret Any+AnyOf(all) { action = SetMods(modifiers=modMapMods); }; };\n"
 " xkb_symbols \"pc+us\" {\n"
 "  key <ESC> { [ Escape ] }; key <BKSP> { [ BackSpace ] }; key <TAB> { [ Tab ] }; key <RTRN> { [ Return ] }; key <SPCE> { [ space ] };\n"
-"  key <LCTL> { [ Control_L ] }; key <LFSH> { [ Shift_L ] }; key <LWIN> { [ Super_L ] };\n"
+"  key <LCTL> { [ Control_L ] }; key <LFSH> { [ Shift_L ] }; key <LALT> { [ Alt_L ] }; key <LWIN> { [ Super_L ] }; key <DELE> { [ Delete ] };\n"
+"  key <FK01> { [ F1 ] }; key <FK02> { [ F2 ] }; key <FK03> { [ F3 ] }; key <FK04> { [ F4 ] }; key <FK05> { [ F5 ] }; key <FK06> { [ F6 ] };\n"
+"  key <FK07> { [ F7 ] }; key <FK08> { [ F8 ] }; key <FK09> { [ F9 ] }; key <FK10> { [ F10 ] }; key <FK11> { [ F11 ] }; key <FK12> { [ F12 ] };\n"
 "  key <UP> { [ Up ] }; key <DOWN> { [ Down ] }; key <LEFT> { [ Left ] }; key <RGHT> { [ Right ] };\n"
 "  key <AE01> { [ 1, exclam ] }; key <AE02> { [ 2, at ] }; key <AE03> { [ 3, numbersign ] }; key <AE04> { [ 4, dollar ] };\n"
 "  key <AE05> { [ 5, percent ] }; key <AE06> { [ 6, asciicircum ] }; key <AE07> { [ 7, ampersand ] }; key <AE08> { [ 8, asterisk ] };\n"
@@ -1446,7 +1462,7 @@ static const char *G_XKB_KEYMAP =
 "  key <AC10> { [ semicolon, colon ] }; key <AC11> { [ apostrophe, quotedbl ] }; key <TLDE> { [ grave, asciitilde ] };\n"
 "  key <AB01> { [ z, Z ] }; key <AB02> { [ x, X ] }; key <AB03> { [ c, C ] }; key <AB04> { [ v, V ] }; key <AB05> { [ b, B ] };\n"
 "  key <AB06> { [ n, N ] }; key <AB07> { [ m, M ] }; key <AB08> { [ comma, less ] }; key <AB09> { [ period, greater ] }; key <AB10> { [ slash, question ] };\n"
-"  modifier_map Shift { <LFSH> }; modifier_map Control { <LCTL> }; modifier_map Mod4 { <LWIN> };\n"
+"  modifier_map Shift { <LFSH> }; modifier_map Control { <LCTL> }; modifier_map Mod1 { <LALT> }; modifier_map Mod4 { <LWIN> };\n"
 " };\n"
 "};\n";
 
@@ -1464,17 +1480,33 @@ static void wl_vk_init_keymap(void) {
 
 static void wl_vk_combo(uint32_t mods, uint32_t keycode) {
     if (!g_wlvk || !g_wldpy) return;
-    if (mods & 1) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 42, WL_KEYBOARD_KEY_STATE_PRESSED);
-    if (mods & 4) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 29, WL_KEYBOARD_KEY_STATE_PRESSED);
-    if (mods & 64) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 125, WL_KEYBOARD_KEY_STATE_PRESSED);
-    if (mods) zwp_virtual_keyboard_v1_modifiers(g_wlvk, mods, 0, 0, 0);
-    zwp_virtual_keyboard_v1_key(g_wlvk, 0, keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
-    zwp_virtual_keyboard_v1_key(g_wlvk, 0, keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
-    if (mods) zwp_virtual_keyboard_v1_modifiers(g_wlvk, 0, 0, 0, 0);
-    if (mods & 64) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 125, WL_KEYBOARD_KEY_STATE_RELEASED);
-    if (mods & 4) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 29, WL_KEYBOARD_KEY_STATE_RELEASED);
-    if (mods & 1) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 42, WL_KEYBOARD_KEY_STATE_RELEASED);
+    uint32_t ts = (uint32_t)now_ms();
+    if (mods) {
+        if (mods & 1) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 42, WL_KEYBOARD_KEY_STATE_PRESSED);
+        if (mods & 4) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 29, WL_KEYBOARD_KEY_STATE_PRESSED);
+        if (mods & 8) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 56, WL_KEYBOARD_KEY_STATE_PRESSED);
+        if (mods & 64) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 125, WL_KEYBOARD_KEY_STATE_PRESSED);
+        zwp_virtual_keyboard_v1_modifiers(g_wlvk, mods, 0, 0, 0);
+        wl_display_flush(g_wldpy);
+        usleep(8000);
+    }
+    ts = (uint32_t)now_ms();
+    zwp_virtual_keyboard_v1_key(g_wlvk, ts, keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
     wl_display_flush(g_wldpy);
+    usleep(12000);
+    ts = (uint32_t)now_ms();
+    zwp_virtual_keyboard_v1_key(g_wlvk, ts, keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
+    wl_display_flush(g_wldpy);
+    if (mods) {
+        usleep(6000);
+        ts = (uint32_t)now_ms();
+        zwp_virtual_keyboard_v1_modifiers(g_wlvk, 0, 0, 0, 0);
+        if (mods & 64) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 125, WL_KEYBOARD_KEY_STATE_RELEASED);
+        if (mods & 8) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 56, WL_KEYBOARD_KEY_STATE_RELEASED);
+        if (mods & 4) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 29, WL_KEYBOARD_KEY_STATE_RELEASED);
+        if (mods & 1) zwp_virtual_keyboard_v1_key(g_wlvk, ts, 42, WL_KEYBOARD_KEY_STATE_RELEASED);
+        wl_display_flush(g_wldpy);
+    }
 }
 
 static void sync_running_apps(void);
@@ -1665,7 +1697,7 @@ static void wl_update_hud_input_region(ShellState *st, bool booting) {
         wl_region_add(reg, 0, 0, g_wl_w, g_wl_h);
     } else {
         wl_region_add(reg, 0, 60, 24, g_wl_h - 120);
-        wl_region_add(reg, g_wl_w - 24, 60, 24, g_wl_h - 120);
+        wl_region_add(reg, g_wl_w - 44, 60, 44, g_wl_h - 120);
         wl_region_add(reg, 0, g_wl_h - 24, g_wl_w, 24);
         wl_region_add(reg, g_wl_w / 2 - 220, 0, 440, 20);
         if (st->agent_open) wl_region_add(reg, 0, 0, 160, 160);
