@@ -705,7 +705,7 @@ static void handle_app_content_tap(ShellState *st, int app_id, Rect r, float x, 
 static void handle_tap(ShellState *st, float x, float y) {
     if (st->switcher_open) {
         Rect minus_btn = {LOGICAL_W - 224.0f, 34.0f, 88.0f, 88.0f};
-        if (pt_in_rect(x, y, minus_btn)) { delete_active_desktop(st); return; }
+        if (pt_in_rect(x, y, minus_btn)) { delete_active_desktop(st); wl_goto_desktop(st->active_desk); return; }
         Rect plus_btn = {LOGICAL_W - 122.0f, 34.0f, 88.0f, 88.0f};
         if (pt_in_rect(x, y, plus_btn)) { add_new_desktop(st); return; }
         for (int d = 0; d < st->desk_count; d++) {
@@ -722,9 +722,9 @@ static void handle_tap(ShellState *st, float x, float y) {
     }
     if (st->cpe_open && y >= 20.0f && y <= 104.0f && x >= LOGICAL_W - 360.0f) {
         if (g_wlvk) {
-            if (x < LOGICAL_W - 242.0f) wl_vk_combo(4, 46);      /* Ctrl+C */
-            else if (x < LOGICAL_W - 128.0f) wl_vk_combo(4, 47); /* Ctrl+V */
-            else wl_vk_combo(0, 28);                             /* Enter */
+            if (x < LOGICAL_W - 242.0f) wl_vk_combo(4, 46);
+            else if (x < LOGICAL_W - 128.0f) wl_vk_combo(4, 47);
+            else wl_vk_combo(0, 28);
         } else if (x >= LOGICAL_W - 130.0f) {
             send_key_to_focused(st, '\n');
         }
@@ -759,8 +759,8 @@ static void handle_tap(ShellState *st, float x, float y) {
         Rect cc_bt    = {LOGICAL_W - 348.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         Rect cc_torch = {LOGICAL_W - 240.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         Rect cc_pwr   = {LOGICAL_W - 132.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
-        if (pt_in_rect(x, y, cc_wifi))  { st->wifi_on = !st->wifi_on; int r = system(st->wifi_on ? "nmcli radio wifi on &" : "nmcli radio wifi off &"); (void)r; return; }
-        if (pt_in_rect(x, y, cc_bt))    { st->bt_on = !st->bt_on; return; }
+        if (pt_in_rect(x, y, cc_wifi))  { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app wifi"); st->taskbar_open = false; g_hud_dirty = true; return; }
+        if (pt_in_rect(x, y, cc_bt))    { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app bt"); st->taskbar_open = false; g_hud_dirty = true; return; }
         if (pt_in_rect(x, y, cc_torch)) { toggle_torch_hw(st); return; }
         if (pt_in_rect(x, y, cc_pwr))   { int r = system("systemctl poweroff &"); (void)r; return; }
     }
@@ -1344,7 +1344,7 @@ static struct zwlr_layer_surface_v1 *g_hudlsurf = NULL;
 static struct wl_buffer *g_hudbuf[2] = {NULL, NULL};
 static uint8_t *g_hudmap[2] = {NULL, NULL};
 static bool g_bg_drawn = false;
-static uint32_t g_last_input_region_hash = 0;
+static uint32_t g_last_input_region_hash = 0xFFFFFFFFu;
 
 static struct zwp_virtual_keyboard_manager_v1 *g_vk_mgr = NULL;
 static struct zwlr_foreign_toplevel_manager_v1 *g_ft_mgr = NULL;
@@ -1352,7 +1352,9 @@ static struct zwlr_foreign_toplevel_manager_v1 *g_ft_mgr = NULL;
 typedef struct {
     struct zwlr_foreign_toplevel_handle_v1 *h;
     int app_idx;
+    int desk_idx;
     bool minimized;
+    bool user_min;
     bool activated;
     bool active;
 } TopWin;
@@ -1411,18 +1413,36 @@ static void wl_vk_init_keymap(void) {
 
 static void wl_vk_combo(uint32_t mods, uint32_t keycode) {
     if (!g_wlvk || !g_wldpy) return;
+    if (mods & 1) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 42, WL_KEYBOARD_KEY_STATE_PRESSED);
+    if (mods & 4) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 29, WL_KEYBOARD_KEY_STATE_PRESSED);
+    if (mods & 64) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 125, WL_KEYBOARD_KEY_STATE_PRESSED);
     if (mods) zwp_virtual_keyboard_v1_modifiers(g_wlvk, mods, 0, 0, 0);
     zwp_virtual_keyboard_v1_key(g_wlvk, 0, keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
     zwp_virtual_keyboard_v1_key(g_wlvk, 0, keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
     if (mods) zwp_virtual_keyboard_v1_modifiers(g_wlvk, 0, 0, 0, 0);
+    if (mods & 64) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 125, WL_KEYBOARD_KEY_STATE_RELEASED);
+    if (mods & 4) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 29, WL_KEYBOARD_KEY_STATE_RELEASED);
+    if (mods & 1) zwp_virtual_keyboard_v1_key(g_wlvk, 0, 42, WL_KEYBOARD_KEY_STATE_RELEASED);
     wl_display_flush(g_wldpy);
 }
+
+static void sync_running_apps(void);
 
 static void wl_goto_desktop(int d) {
     if (d < 0) d = 0;
     if (d > 7) d = 7;
-    /* Mod4 (Super) = bit 6 (64), KEY_1 = 2 .. KEY_8 = 9 */
     wl_vk_combo(64, (uint32_t)(2 + d));
+    for (int i = 0; i < 32; i++) {
+        if (!g_tops[i].active || !g_tops[i].h) continue;
+        if (g_tops[i].desk_idx != d) {
+            if (!g_tops[i].minimized) zwlr_foreign_toplevel_handle_v1_set_minimized(g_tops[i].h);
+        } else if (!g_tops[i].user_min) {
+            if (g_tops[i].minimized) zwlr_foreign_toplevel_handle_v1_unset_minimized(g_tops[i].h);
+            if (g_wlseat) zwlr_foreign_toplevel_handle_v1_activate(g_tops[i].h, g_wlseat);
+        }
+    }
+    if (g_wldpy) wl_display_flush(g_wldpy);
+    sync_running_apps();
     g_hud_dirty = true;
 }
 
@@ -1474,15 +1494,22 @@ static int map_appid_to_idx(const char *aid) {
 
 static void sync_running_apps(void) {
     if (!g_st_ptr) return;
-    bool seen[APP_COUNT] = {0};
+    bool seen_desk[APP_COUNT] = {0};
     for (int i = 0; i < 32; i++) {
-        if (g_tops[i].active && g_tops[i].app_idx >= 0 && g_tops[i].app_idx < APP_COUNT)
-            seen[g_tops[i].app_idx] = true;
+        if (g_tops[i].active && g_tops[i].app_idx >= 0 && g_tops[i].app_idx < APP_COUNT && g_tops[i].desk_idx == g_st_ptr->active_desk)
+            seen_desk[g_tops[i].app_idx] = true;
     }
-    for (int a = 0; a < APP_COUNT; a++) {
-        g_st_ptr->apps[a].running = seen[a];
-        if (!seen[a]) {
-            for (int d = 0; d < g_st_ptr->desk_count; d++) desk_remove_app(&g_st_ptr->desks[d], a);
+    for (int a = 0; a < APP_COUNT; a++) g_st_ptr->apps[a].running = seen_desk[a];
+    for (int d = 0; d < g_st_ptr->desk_count; d++) {
+        g_st_ptr->desks[d].left_cnt = 0;
+        g_st_ptr->desks[d].right_cnt = 0;
+        for (int i = 0; i < 32; i++) {
+            if (g_tops[i].active && g_tops[i].desk_idx == d && g_tops[i].app_idx >= 0 && g_tops[i].app_idx < APP_COUNT) {
+                DesktopState *dk = &g_st_ptr->desks[d];
+                bool has = false;
+                for (int j = 0; j < dk->left_cnt; j++) if (dk->left_apps[j] == g_tops[i].app_idx) has = true;
+                if (!has && dk->left_cnt < 4) dk->left_apps[dk->left_cnt++] = g_tops[i].app_idx;
+            }
         }
     }
     g_hud_dirty = true;
@@ -1490,21 +1517,12 @@ static void sync_running_apps(void) {
 
 static void ft_title(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *t) {
     (void)h; TopWin *tw = (TopWin*)d;
-    if (t && strstr(t, "Settings")) { tw->app_idx = 6; sync_running_apps(); }
+    if (t && (strstr(t, "Settings") || strstr(t, "Wi-Fi") || strstr(t, "Bluetooth"))) { tw->app_idx = 6; sync_running_apps(); }
 }
 static void ft_appid(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, const char *aid) {
     (void)h; TopWin *tw = (TopWin*)d;
     int idx = map_appid_to_idx(aid);
-    if (idx >= 0) {
-        tw->app_idx = idx;
-        if (g_st_ptr) {
-            DesktopState *dk = &g_st_ptr->desks[g_st_ptr->active_desk];
-            bool has = false;
-            for (int j = 0; j < dk->left_cnt; j++) if (dk->left_apps[j] == idx) has = true;
-            if (!has && dk->left_cnt < 4) dk->left_apps[dk->left_cnt++] = idx;
-        }
-        sync_running_apps();
-    }
+    if (idx >= 0) { tw->app_idx = idx; sync_running_apps(); }
 }
 static void ft_out_enter(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_output *o) { (void)d;(void)h;(void)o; }
 static void ft_out_leave(void *d, struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_output *o) { (void)d;(void)h;(void)o; }
@@ -1534,7 +1552,9 @@ static void ftm_toplevel(void *d, struct zwlr_foreign_toplevel_manager_v1 *m, st
     for (int i = 0; i < 32; i++) {
         if (!g_tops[i].active) {
             memset(&g_tops[i], 0, sizeof(TopWin));
-            g_tops[i].h = h; g_tops[i].app_idx = -1; g_tops[i].active = true;
+            g_tops[i].h = h; g_tops[i].app_idx = -1;
+            g_tops[i].desk_idx = g_st_ptr ? g_st_ptr->active_desk : 0;
+            g_tops[i].active = true;
             zwlr_foreign_toplevel_handle_v1_add_listener(h, &g_fth_l, &g_tops[i]);
             return;
         }
@@ -1546,13 +1566,16 @@ static const struct zwlr_foreign_toplevel_manager_v1_listener g_ftm_l = { ftm_to
 static bool wl_toggle_or_focus_app(int app_idx) {
     if (!g_wldpy || !g_wlseat) return false;
     for (int i = 0; i < 32; i++) {
-        if (g_tops[i].active && g_tops[i].app_idx == app_idx && g_tops[i].h) {
+        if (g_tops[i].active && g_tops[i].app_idx == app_idx && g_tops[i].h && (!g_st_ptr || g_tops[i].desk_idx == g_st_ptr->active_desk)) {
             if (g_tops[i].minimized) {
+                g_tops[i].user_min = false;
                 zwlr_foreign_toplevel_handle_v1_unset_minimized(g_tops[i].h);
                 zwlr_foreign_toplevel_handle_v1_activate(g_tops[i].h, g_wlseat);
             } else if (g_tops[i].activated) {
+                g_tops[i].user_min = true;
                 zwlr_foreign_toplevel_handle_v1_set_minimized(g_tops[i].h);
             } else {
+                g_tops[i].user_min = false;
                 zwlr_foreign_toplevel_handle_v1_activate(g_tops[i].h, g_wlseat);
             }
             wl_display_flush(g_wldpy);
@@ -1566,17 +1589,19 @@ static bool wl_toggle_or_focus_app(int app_idx) {
 static void wl_update_hud_input_region(ShellState *st, bool booting) {
     if (!g_wlcomp || !g_hudsurf) return;
     uint32_t h = (booting ? 1u : 0u) | (st->switcher_open ? 2u : 0u) | (st->kbd_open ? 4u : 0u) |
-                 (st->cpe_open ? 8u : 0u) | (st->appbar_open ? 16u : 0u) | (st->taskbar_open ? 32u : 0u);
+                 (st->cpe_open ? 8u : 0u) | (st->appbar_open ? 16u : 0u) | (st->taskbar_open ? 32u : 0u) |
+                 ((uint32_t)g_wl_w << 8);
     if (h == g_last_input_region_hash) return;
     g_last_input_region_hash = h;
     struct wl_region *reg = wl_compositor_create_region(g_wlcomp);
     if (booting || st->switcher_open) {
         wl_region_add(reg, 0, 0, g_wl_w, g_wl_h);
     } else {
-        /* Thin edge swipe triggers so middle screen passes straight to Linux apps */
-        wl_region_add(reg, 0, 0, 26, g_wl_h);
-        wl_region_add(reg, 0, g_wl_h - 26, g_wl_w, 26);
-        wl_region_add(reg, g_wl_w - 26, 0, 26, g_wl_h);
+        /* Edge triggers avoid top-right window close X button (y=0..60) */
+        wl_region_add(reg, 0, 60, 24, g_wl_h - 120);
+        wl_region_add(reg, g_wl_w - 24, 60, 24, g_wl_h - 120);
+        wl_region_add(reg, 0, g_wl_h - 24, g_wl_w, 24);
+        wl_region_add(reg, g_wl_w / 2 - 220, 0, 440, 20);
         if (st->taskbar_open) wl_region_add(reg, 0, g_wl_h - (int)TASKBAR_H - 8, g_wl_w, (int)TASKBAR_H + 8);
         if (st->kbd_open) wl_region_add(reg, 0, g_wl_h - 530, g_wl_w, 530);
         if (st->cpe_open) wl_region_add(reg, g_wl_w - 370, 0, 370, 120);
@@ -1652,7 +1677,7 @@ static const struct wl_registry_listener g_wlr_l = { wlr_glob, wlr_rem };
 
 static void wlls_cfg(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t ser, uint32_t w, uint32_t h) {
     (void)d; zwlr_layer_surface_v1_ack_configure(ls, ser);
-    if (w > 0) g_wl_w = (int)w; if (h > 0) g_wl_h = (int)h; g_wl_cfg = true;
+    if (w > 0) g_wl_w = (int)w; if (h > 0) g_wl_h = (int)h; g_wl_cfg = true; g_bg_drawn = false; g_hud_dirty = true; g_last_input_region_hash = 0xFFFFFFFFu;
 }
 static void wlls_cls(void *d, struct zwlr_layer_surface_v1 *ls) { (void)d;(void)ls; g_quit = 1; }
 static const struct zwlr_layer_surface_v1_listener g_wlls_l = { wlls_cfg, wlls_cls };
@@ -2035,6 +2060,7 @@ int main(int argc, char **argv) {
                 continue;
             }
             g_hud_dirty = false;
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
             glClear(GL_COLOR_BUFFER_BIT);
         }
