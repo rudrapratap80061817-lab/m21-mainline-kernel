@@ -2042,7 +2042,7 @@ int main(int argc, char **argv) {
                         st.last_input_ms = frame_start;
                         st.hold_taskbar_app = find_taskbar_app_at(&st, st.tx, st.ty);
                         st.win_drag_app = -1; st.win_drag_fs_mode = false;
-                        if (st.kbd_open && !st.switcher_open && st.ty >= LOGICAL_H - 576.0f - st.vp_shift && st.ty < LOGICAL_H - st.vp_shift) {
+                        if (st.kbd_open && !st.switcher_open && st.tx >= 44.0f && st.tx <= LOGICAL_W - 44.0f && st.ty >= LOGICAL_H - 576.0f - st.vp_shift && st.ty < LOGICAL_H - 44.0f - st.vp_shift) {
                             handle_kbd_tap(&st, st.tx, st.ty);
                             st.edge_consumed = true;
                         }
