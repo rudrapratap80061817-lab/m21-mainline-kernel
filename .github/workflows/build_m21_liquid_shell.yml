@@ -32,11 +32,10 @@ jobs:
           sudo chroot /tmp/alarm /bin/bash /build/build_liquid_shell.sh
           sudo umount /tmp/alarm/sys /tmp/alarm/proc /tmp/alarm/dev || true
           cp /tmp/alarm/build/m21-liquid-os-wl ./m21-liquid-os-wl
-          cp /tmp/alarm/build/m21-apps-extra.tar.gz ./m21-apps-extra.tar.gz
-          ls -lh ./m21-liquid-os-wl ./m21-apps-extra.tar.gz
+          ls -lh ./m21-liquid-os-wl
       - name: Publish Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v-m21-liquid-os-wl-r${{ github.run_number }}"
-          gh release create "$TAG" ./m21-liquid-os-wl ./m21-apps-extra.tar.gz --title "M21 Original Liquid OS Wayland $TAG" --notes "Original m21-liquid-os r7: Dual-layer HUD, Real Workspaces, Taskbar Toggle, Max Perf"
+          gh release create "$TAG" ./m21-liquid-os-wl --title "M21 Original Liquid OS Wayland $TAG" --notes "Original m21-liquid-os r7: Dual-layer HUD, Real Workspaces, Taskbar Toggle, Max Perf"
