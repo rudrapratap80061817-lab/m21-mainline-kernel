@@ -15,6 +15,7 @@
 #include <linux/input-event-codes.h>
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
+#include "xdg-shell-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "virtual-keyboard-unstable-v1-client-protocol.h"
 
@@ -652,8 +653,13 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t tm,
     if (btn == BTN_LEFT && st == WL_POINTER_BUTTON_STATE_PRESSED && g.ptr_surf) handle_tap(g.ptr_surf, g.ptr_x, g.ptr_y);
 }
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t tm, uint32_t ax, wl_fixed_t v) { (void)d;(void)p;(void)tm;(void)ax;(void)v; }
+static void ptr_frame(void *d, struct wl_pointer *p) { (void)d;(void)p; }
+static void ptr_axis_src(void *d, struct wl_pointer *p, uint32_t s) { (void)d;(void)p;(void)s; }
+static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) { (void)d;(void)p;(void)t;(void)a; }
+static void ptr_axis_disc(void *d, struct wl_pointer *p, uint32_t a, int32_t dsc) { (void)d;(void)p;(void)a;(void)dsc; }
 static const struct wl_pointer_listener ptr_listener = {
-    .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button, .axis = ptr_axis
+    .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button, .axis = ptr_axis,
+    .frame = ptr_frame, .axis_source = ptr_axis_src, .axis_stop = ptr_axis_stop, .axis_discrete = ptr_axis_disc
 };
 
 static void seat_caps(void *d, struct wl_seat *seat, uint32_t caps) {

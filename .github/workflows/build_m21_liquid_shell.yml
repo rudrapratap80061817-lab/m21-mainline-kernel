@@ -16,16 +16,20 @@ jobs:
       - name: Build ARM64 m21-liquid-shell in Arch chroot
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-user-static binfmt-support curl
+          sudo apt-get install -y qemu-user-static binfmt-support curl libarchive-tools
           sudo mkdir -p /tmp/alarm
           curl -fSL -o /tmp/alarm.tar.gz http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
-          sudo tar -xzf /tmp/alarm.tar.gz -C /tmp/alarm
+          sudo bsdtar -xpf /tmp/alarm.tar.gz -C /tmp/alarm
           sudo cp /usr/bin/qemu-aarch64-static /tmp/alarm/usr/bin/
           sudo rm -f /tmp/alarm/etc/resolv.conf
           echo "nameserver 1.1.1.1" | sudo tee /tmp/alarm/etc/resolv.conf >/dev/null
+          sudo mount --bind /dev /tmp/alarm/dev
+          sudo mount -t proc proc /tmp/alarm/proc
+          sudo mount -t sysfs sys /tmp/alarm/sys
           sudo mkdir -p /tmp/alarm/build
           sudo cp liquid_shell/m21_liquid_shell.c liquid_shell/virtual-keyboard-unstable-v1.xml scripts/build_liquid_shell.sh /tmp/alarm/build/
           sudo chroot /tmp/alarm /bin/bash /build/build_liquid_shell.sh
+          sudo umount /tmp/alarm/sys /tmp/alarm/proc /tmp/alarm/dev || true
           cp /tmp/alarm/build/m21-liquid-shell ./m21-liquid-shell
           ls -lh ./m21-liquid-shell
       - name: Publish Release
