@@ -30,5 +30,8 @@ gcc -O3 -march=armv8-a -I/build $(pkg-config --cflags libdrm libevdev) \
 
 /build/m21-liquid-os-wl --self-test
 
-touch /build/m21-apps-extra.tar.gz
+rm -rf /var/cache/pacman/pkg/*
+pacman -Sw --noconfirm --needed   dolphin konsole kate gwenview okular ark spectacle vlc   systemsettings plasma-nm bluedevil plasma-pa plasma-systemmonitor   kinfocenter partitionmanager discover kwalletmanager   breeze-icons qt6-wayland qt5-wayland   networkmanager wpa_supplicant rfkill nm-connection-editor   bluez bluez-utils blueman   pipewire pipewire-pulse wireplumber pavucontrol   wdisplays grim slurp wofi
+tar -czf /build/m21-kde-apps-pack.tar.gz -C /var/cache/pacman/pkg .
+ls -lh /build/m21-kde-apps-pack.tar.gz
 ls -lh /build/m21-liquid-os-wl

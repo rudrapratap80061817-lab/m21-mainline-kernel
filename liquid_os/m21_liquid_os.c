@@ -345,7 +345,7 @@ static void calc_press(ShellState *st, char k) {
 static void init_state(ShellState *st) {
     memset(st, 0, sizeof(*st));
     const char *names[APP_COUNT] = {
-        "TERMINAL", "FILES", "BROWSER", "MONITOR", "CALC", "NOTES", "SETTINGS", "CLOCK"
+        "KONSOLE", "DOLPHIN", "BROWSER", "MONITOR", "KATE", "MEDIA", "SETTINGS", "APPS"
     };
     const float cols[APP_COUNT][3] = {
         {0.20f, 0.92f, 0.48f}, {1.00f, 0.78f, 0.22f}, {0.26f, 0.64f, 1.00f}, {0.18f, 0.90f, 0.96f},
@@ -762,10 +762,16 @@ static void handle_tap(ShellState *st, float x, float y) {
             }
             return;
         }
+        Rect cc_bri   = {LOGICAL_W - 780.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
+        Rect cc_vol   = {LOGICAL_W - 672.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
+        Rect cc_disp  = {LOGICAL_W - 564.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         Rect cc_wifi  = {LOGICAL_W - 456.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         Rect cc_bt    = {LOGICAL_W - 348.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         Rect cc_torch = {LOGICAL_W - 240.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
         Rect cc_pwr   = {LOGICAL_W - 132.0f, LOGICAL_H - TASKBAR_H + 12.0f, 92.0f, 92.0f};
+        if (pt_in_rect(x, y, cc_bri))   { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app bri"); st->taskbar_open = false; g_hud_dirty = true; return; }
+        if (pt_in_rect(x, y, cc_vol))   { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app audio"); st->taskbar_open = false; g_hud_dirty = true; return; }
+        if (pt_in_rect(x, y, cc_disp))  { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app display"); st->taskbar_open = false; g_hud_dirty = true; return; }
         if (pt_in_rect(x, y, cc_wifi))  { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app wifi"); st->taskbar_open = false; g_hud_dirty = true; return; }
         if (pt_in_rect(x, y, cc_bt))    { snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd), "/usr/local/bin/m21-run-app bt"); st->taskbar_open = false; g_hud_dirty = true; return; }
         if (pt_in_rect(x, y, cc_torch)) { toggle_torch_hw(st); return; }
@@ -1500,13 +1506,14 @@ static void wl_vk_send_char(char ch) {
 static int map_appid_to_idx(const char *aid) {
     if (!aid) return -1;
     if (strstr(aid, "foot")) return 0;
-    if (strstr(aid, "thunar") || strstr(aid, "Thunar")) return 1;
+    if (strstr(aid, "konsole") || strstr(aid, "Konsole")) return 0;
+    if (strstr(aid, "dolphin") || strstr(aid, "Dolphin") || strstr(aid, "thunar")) return 1;
     if (strstr(aid, "chrom") || strstr(aid, "Chrom")) return 2;
-    if (strstr(aid, "lxtask") || strstr(aid, "Lxtask")) return 3;
-    if (strstr(aid, "nm-connection") || strstr(aid, "Nm-connection")) return 4;
-    if (strstr(aid, "blueman") || strstr(aid, "Blueman")) return 5;
-    if (strstr(aid, "pavucontrol") || strstr(aid, "Pavucontrol")) return 6;
-    if (strstr(aid, "wofi")) return 7;
+    if (strstr(aid, "systemmonitor") || strstr(aid, "lxtask")) return 3;
+    if (strstr(aid, "kate") || strstr(aid, "Kate") || strstr(aid, "kwrite")) return 4;
+    if (strstr(aid, "vlc") || strstr(aid, "mpv") || strstr(aid, "gwenview") || strstr(aid, "okular")) return 5;
+    if (strstr(aid, "systemsettings") || strstr(aid, "nm-connection") || strstr(aid, "blueman") || strstr(aid, "pavucontrol") || strstr(aid, "wdisplays")) return 6;
+    if (strstr(aid, "wofi") || strstr(aid, "discover") || strstr(aid, "ark") || strstr(aid, "spectacle") || strstr(aid, "partition") || strstr(aid, "kinfocenter")) return 7;
     return -1;
 }
 
@@ -2217,6 +2224,14 @@ int main(int argc, char **argv) {
                 {st.torch_on ? 1.0f : 0.72f, st.torch_on ? 0.86f : 0.72f, 0.30f},
                 {0.98f, 0.30f, 0.34f}
             };
+            const float ex_x[3] = { LOGICAL_W - 780.0f, LOGICAL_W - 672.0f, LOGICAL_W - 564.0f };
+            const char *ex_lbl[3] = { "BRI", "VOL", "DSP" };
+            const float ex_c[3][3] = { {1.00f, 0.86f, 0.28f}, {0.26f, 0.92f, 0.84f}, {0.66f, 0.62f, 1.00f} };
+            for (int e = 0; e < 3; e++) {
+                Rect er = {ex_x[e], ty, 92.0f, 92.0f};
+                draw_box(prog_glass, er, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.taskbar_anim, 0.0f);
+                draw_vec_str_center(prog_seg, ex_lbl[e], er.x + er.w * 0.5f, er.y + 34.0f, 14.0f, 22.0f, 5.0f, 2.2f, ex_c[e][0], ex_c[e][1], ex_c[e][2], st.taskbar_anim, -1.0f);
+            }
             for (int k = 0; k < 4; k++) {
                 Rect r = {ccx[k], ty, 92.0f, 92.0f};
                 draw_box(prog_glass, r, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.taskbar_anim, 0.0f);
