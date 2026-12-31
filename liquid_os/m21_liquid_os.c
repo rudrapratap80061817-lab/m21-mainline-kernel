@@ -457,17 +457,17 @@ static void desk_launch_app(ShellState *st, int app_idx, Rect origin) {
     if (access("/usr/bin/cage", X_OK) == 0) {
         if (app_idx == APP_BROWSER && access("/usr/bin/chromium", X_OK) == 0) {
             snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd),
-                     "mkdir -p /tmp/xdg-root && chmod 700 /tmp/xdg-root && XDG_RUNTIME_DIR=/tmp/xdg-root WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 cage -s -rrr -- chromium --ozone-platform=wayland --force-device-scale-factor=1.5 --no-sandbox");
+                     "mkdir -p /tmp/xdg-root && chmod 700 /tmp/xdg-root && XDG_RUNTIME_DIR=/tmp/xdg-root WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 WLR_NO_HARDWARE_CURSORS=1 LIBSEAT_BACKEND=seatd cage -s -rrr -- chromium --ozone-platform=wayland --force-device-scale-factor=1.5 --no-sandbox");
             return;
         }
         if (app_idx == APP_FILES && access("/usr/bin/thunar", X_OK) == 0) {
             snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd),
-                     "mkdir -p /tmp/xdg-root && chmod 700 /tmp/xdg-root && XDG_RUNTIME_DIR=/tmp/xdg-root WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 cage -s -rrr -- thunar");
+                     "mkdir -p /tmp/xdg-root && chmod 700 /tmp/xdg-root && XDG_RUNTIME_DIR=/tmp/xdg-root WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 WLR_NO_HARDWARE_CURSORS=1 LIBSEAT_BACKEND=seatd cage -s -rrr -- thunar");
             return;
         }
         if (app_idx == APP_NOTES && access("/usr/bin/mousepad", X_OK) == 0) {
             snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd),
-                     "mkdir -p /tmp/xdg-root && chmod 700 /tmp/xdg-root && XDG_RUNTIME_DIR=/tmp/xdg-root WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 cage -s -rrr -- mousepad");
+                     "mkdir -p /tmp/xdg-root && chmod 700 /tmp/xdg-root && XDG_RUNTIME_DIR=/tmp/xdg-root WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 WLR_NO_HARDWARE_CURSORS=1 LIBSEAT_BACKEND=seatd cage -s -rrr -- mousepad");
             return;
         }
     }
