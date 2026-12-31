@@ -130,7 +130,7 @@ typedef struct {
     int win_drag_app;
     bool win_drag_fs_mode;
     uint64_t last_input_ms;
-    char pending_real_cmd[256];
+    char pending_real_cmd[512];
 } ShellState;
 
 static volatile sig_atomic_t g_quit = 0;
@@ -447,10 +447,22 @@ static void desk_launch_app(ShellState *st, int app_idx, Rect origin) {
     st->focused_app = app_idx;
     st->apps[app_idx].immersive_fs = false;
     if (app_idx == APP_FILES) files_reload(st);
-    if (app_idx == APP_BROWSER && access("/usr/bin/chromium", X_OK) == 0 && access("/usr/bin/cage", X_OK) == 0) {
-        snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd),
-                 "WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 cage -s -- chromium --ozone-platform=wayland --force-device-scale-factor=1.5 --no-sandbox");
-        return;
+    if (access("/usr/bin/cage", X_OK) == 0) {
+        if (app_idx == APP_BROWSER && access("/usr/bin/chromium", X_OK) == 0) {
+            snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd),
+                     "mkdir -p /tmp/xdg-root && chmod 700 /tmp/xdg-root && XDG_RUNTIME_DIR=/tmp/xdg-root WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 cage -s -rrr -- chromium --ozone-platform=wayland --force-device-scale-factor=1.5 --no-sandbox");
+            return;
+        }
+        if (app_idx == APP_FILES && access("/usr/bin/thunar", X_OK) == 0) {
+            snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd),
+                     "mkdir -p /tmp/xdg-root && chmod 700 /tmp/xdg-root && XDG_RUNTIME_DIR=/tmp/xdg-root WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 cage -s -rrr -- thunar");
+            return;
+        }
+        if (app_idx == APP_NOTES && access("/usr/bin/mousepad", X_OK) == 0) {
+            snprintf(st->pending_real_cmd, sizeof(st->pending_real_cmd),
+                     "mkdir -p /tmp/xdg-root && chmod 700 /tmp/xdg-root && XDG_RUNTIME_DIR=/tmp/xdg-root WLR_DRM_DEVICES=/dev/dri/card0 WLR_RENDERER=gles2 cage -s -rrr -- mousepad");
+            return;
+        }
     }
     DesktopState *d = &st->desks[st->active_desk];
     desk_remove_app(d, app_idx);
@@ -701,9 +713,10 @@ static void handle_tap(ShellState *st, float x, float y) {
         return;
     }
     if (st->appbar_open && x < APPBAR_W + 16.0f && !(y >= NOTCH_Y0 && y <= NOTCH_Y1)) {
+        float vy = (y > NOTCH_Y1) ? (y - (NOTCH_Y1 - NOTCH_Y0)) : y;
         for (int i = 0; i < APP_COUNT; i++) {
             Rect r = get_appbar_icon_rect(i, st->appbar_scroll);
-            if (r.y + r.h > 0.0f && r.y < LOGICAL_H && pt_in_rect(x, y, r)) {
+            if (pt_in_rect(x, vy, r)) {
                 desk_launch_app(st, i, r);
                 st->appbar_open = false;
                 return;
@@ -1571,10 +1584,12 @@ int main(int argc, char **argv) {
         if (st.appbar_anim > 0.01f) {
             float ox = lerpf(-APPBAR_W - 24.0f, 0.0f, st.appbar_anim);
             const float bands[2][2] = { {0.0f, NOTCH_Y0}, {NOTCH_Y1, LOGICAL_H} };
+            const float yoff[2] = { 0.0f, NOTCH_Y1 - NOTCH_Y0 };
             for (int b = 0; b < 2; b++) {
                 g_clip_y0 = bands[b][0]; g_clip_y1 = bands[b][1];
                 for (int i = 0; i < APP_COUNT; i++) {
                     Rect r = get_appbar_icon_rect(i, st.appbar_scroll);
+                    r.y += yoff[b];
                     if (r.y + r.h < g_clip_y0 || r.y > g_clip_y1) continue;
                     r.x += ox;
                     draw_box(prog_glass, r, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.appbar_anim, 0.0f);
