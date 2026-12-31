@@ -1,9 +1,9 @@
-name: Build M21 Liquid Shell (Wayland ARM64)
+name: Build M21 Original Liquid OS (Wayland + KMS ARM64)
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'liquid_shell/**'
+      - 'liquid_os/m21_liquid_os.c'
       - 'scripts/build_liquid_shell.sh'
       - '.github/workflows/build_m21_liquid_shell.yml'
 permissions:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Build ARM64 m21-liquid-shell in Arch chroot
+      - name: Build ARM64 Original m21-liquid-os (Wayland + KMS)
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-user-static binfmt-support curl libarchive-tools
@@ -27,14 +27,14 @@ jobs:
           sudo mount -t proc proc /tmp/alarm/proc
           sudo mount -t sysfs sys /tmp/alarm/sys
           sudo mkdir -p /tmp/alarm/build
-          sudo cp liquid_shell/m21_liquid_shell.c liquid_shell/virtual-keyboard-unstable-v1.xml scripts/build_liquid_shell.sh /tmp/alarm/build/
+          sudo cp liquid_os/m21_liquid_os.c scripts/build_liquid_shell.sh /tmp/alarm/build/
           sudo chroot /tmp/alarm /bin/bash /build/build_liquid_shell.sh
           sudo umount /tmp/alarm/sys /tmp/alarm/proc /tmp/alarm/dev || true
-          cp /tmp/alarm/build/m21-liquid-shell ./m21-liquid-shell
-          ls -lh ./m21-liquid-shell
+          cp /tmp/alarm/build/m21-liquid-os-wl ./m21-liquid-os-wl
+          ls -lh ./m21-liquid-os-wl
       - name: Publish Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v-m21-liquid-shell-r${{ github.run_number }}"
-          gh release create "$TAG" ./m21-liquid-shell --title "M21 Liquid Shell $TAG" --notes "Merged Labwc + Liquid OS Wayland Shell"
+          TAG="v-m21-liquid-os-wl-r${{ github.run_number }}"
+          gh release create "$TAG" ./m21-liquid-os-wl --title "M21 Original Liquid OS Wayland $TAG" --notes "100% Original m21-liquid-os running natively inside Labwc Display Service"

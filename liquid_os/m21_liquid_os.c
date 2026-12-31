@@ -1280,36 +1280,183 @@ static int open_power_device(struct libevdev **out_dev) {
     return -1;
 }
 
+#define M21_WAYLAND_BACKEND 1
+#include <poll.h>
+#include <sys/mman.h>
+#include <wayland-client.h>
+#include "xdg-shell-client-protocol.h"
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+
+typedef struct { struct input_event ev; } WlEv;
+static WlEv g_wlev[256];
+static int g_wlev_r = 0, g_wlev_w = 0;
+static void wlev_push(uint16_t type, uint16_t code, int32_t val) {
+    int nxt = (g_wlev_w + 1) & 255;
+    if (nxt == g_wlev_r) return;
+    g_wlev[g_wlev_w].ev.type = type;
+    g_wlev[g_wlev_w].ev.code = code;
+    g_wlev[g_wlev_w].ev.value = val;
+    g_wlev_w = nxt;
+}
+static bool wlev_pop(struct input_event *out) {
+    if (g_wlev_r == g_wlev_w) return false;
+    *out = g_wlev[g_wlev_r].ev;
+    g_wlev_r = (g_wlev_r + 1) & 255;
+    return true;
+}
+
+static struct wl_display *g_wldpy = NULL;
+static struct wl_compositor *g_wlcomp = NULL;
+static struct wl_shm *g_wlshm = NULL;
+static struct wl_seat *g_wlseat = NULL;
+static struct wl_touch *g_wltouch = NULL;
+static struct wl_pointer *g_wlptr = NULL;
+static struct zwlr_layer_shell_v1 *g_wlls = NULL;
+static struct wl_surface *g_wlsurf = NULL;
+static struct zwlr_layer_surface_v1 *g_wllsurf = NULL;
+static struct wl_buffer *g_wlbuf[2] = {NULL, NULL};
+static int g_wl_w = 2340, g_wl_h = 1080;
+static bool g_wl_cfg = false;
+static double g_wl_px = 0, g_wl_py = 0;
+
+static void wl_push_xy(double x, double y) {
+    int ry = (int)((x / (double)(g_wl_w > 0 ? g_wl_w : 2340)) * 2340.0);
+    int rx = (int)((1.0 - y / (double)(g_wl_h > 0 ? g_wl_h : 1080)) * 1080.0);
+    if (ry < 0) ry = 0; if (ry > 2340) ry = 2340;
+    if (rx < 0) rx = 0; if (rx > 1080) rx = 1080;
+    wlev_push(EV_ABS, ABS_MT_POSITION_Y, ry);
+    wlev_push(EV_ABS, ABS_MT_POSITION_X, rx);
+}
+static void wlt_down(void *d, struct wl_touch *t, uint32_t s, uint32_t tm, struct wl_surface *sf, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+    (void)d;(void)t;(void)s;(void)tm;(void)sf;(void)id;
+    wl_push_xy(wl_fixed_to_double(x), wl_fixed_to_double(y));
+    wlev_push(EV_KEY, BTN_TOUCH, 1);
+}
+static void wlt_up(void *d, struct wl_touch *t, uint32_t s, uint32_t tm, int32_t id) {
+    (void)d;(void)t;(void)s;(void)tm;(void)id;
+    wlev_push(EV_KEY, BTN_TOUCH, 0);
+}
+static void wlt_motion(void *d, struct wl_touch *t, uint32_t tm, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+    (void)d;(void)t;(void)tm;(void)id;
+    wl_push_xy(wl_fixed_to_double(x), wl_fixed_to_double(y));
+}
+static void wlt_frame(void *d, struct wl_touch *t) { (void)d;(void)t; }
+static void wlt_cancel(void *d, struct wl_touch *t) { (void)d;(void)t; wlev_push(EV_KEY, BTN_TOUCH, 0); }
+static const struct wl_touch_listener g_wlt_l = { wlt_down, wlt_up, wlt_motion, wlt_frame, wlt_cancel };
+
+static void wlp_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) {
+    (void)d;(void)p;(void)s;(void)sf; g_wl_px = wl_fixed_to_double(x); g_wl_py = wl_fixed_to_double(y);
+}
+static void wlp_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf) { (void)d;(void)p;(void)s;(void)sf; }
+static void wlp_motion(void *d, struct wl_pointer *p, uint32_t tm, wl_fixed_t x, wl_fixed_t y) {
+    (void)d;(void)p;(void)tm; g_wl_px = wl_fixed_to_double(x); g_wl_py = wl_fixed_to_double(y); wl_push_xy(g_wl_px, g_wl_py);
+}
+static void wlp_button(void *d, struct wl_pointer *p, uint32_t s, uint32_t tm, uint32_t btn, uint32_t st) {
+    (void)d;(void)p;(void)s;(void)tm;
+    if (btn == BTN_LEFT) { wl_push_xy(g_wl_px, g_wl_py); wlev_push(EV_KEY, BTN_TOUCH, st == WL_POINTER_BUTTON_STATE_PRESSED ? 1 : 0); }
+}
+static void wlp_axis(void *d, struct wl_pointer *p, uint32_t tm, uint32_t ax, wl_fixed_t v) { (void)d;(void)p;(void)tm;(void)ax;(void)v; }
+static void wlp_frame(void *d, struct wl_pointer *p) { (void)d;(void)p; }
+static void wlp_asrc(void *d, struct wl_pointer *p, uint32_t s) { (void)d;(void)p;(void)s; }
+static void wlp_astop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) { (void)d;(void)p;(void)t;(void)a; }
+static void wlp_adisc(void *d, struct wl_pointer *p, uint32_t a, int32_t ds) { (void)d;(void)p;(void)a;(void)ds; }
+static const struct wl_pointer_listener g_wlp_l = { wlp_enter, wlp_leave, wlp_motion, wlp_button, wlp_axis, wlp_frame, wlp_asrc, wlp_astop, wlp_adisc };
+
+static void wls_caps(void *d, struct wl_seat *seat, uint32_t caps) {
+    (void)d;
+    if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !g_wltouch) { g_wltouch = wl_seat_get_touch(seat); wl_touch_add_listener(g_wltouch, &g_wlt_l, NULL); }
+    if ((caps & WL_SEAT_CAPABILITY_POINTER) && !g_wlptr) { g_wlptr = wl_seat_get_pointer(seat); wl_pointer_add_listener(g_wlptr, &g_wlp_l, NULL); }
+}
+static void wls_name(void *d, struct wl_seat *seat, const char *n) { (void)d;(void)seat;(void)n; }
+static const struct wl_seat_listener g_wls_l = { wls_caps, wls_name };
+
+static void wlr_glob(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
+    (void)d;(void)ver;
+    if (!strcmp(iface, wl_compositor_interface.name)) g_wlcomp = wl_registry_bind(r, name, &wl_compositor_interface, 4);
+    else if (!strcmp(iface, wl_shm_interface.name)) g_wlshm = wl_registry_bind(r, name, &wl_shm_interface, 1);
+    else if (!strcmp(iface, wl_seat_interface.name)) { g_wlseat = wl_registry_bind(r, name, &wl_seat_interface, 5); wl_seat_add_listener(g_wlseat, &g_wls_l, NULL); }
+    else if (!strcmp(iface, zwlr_layer_shell_v1_interface.name)) g_wlls = wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, 1);
+}
+static void wlr_rem(void *d, struct wl_registry *r, uint32_t name) { (void)d;(void)r;(void)name; }
+static const struct wl_registry_listener g_wlr_l = { wlr_glob, wlr_rem };
+
+static void wlls_cfg(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t ser, uint32_t w, uint32_t h) {
+    (void)d; zwlr_layer_surface_v1_ack_configure(ls, ser);
+    if (w > 0) g_wl_w = (int)w; if (h > 0) g_wl_h = (int)h; g_wl_cfg = true;
+}
+static void wlls_cls(void *d, struct zwlr_layer_surface_v1 *ls) { (void)d;(void)ls; g_quit = 1; }
+static const struct zwlr_layer_surface_v1_listener g_wlls_l = { wlls_cfg, wlls_cls };
+
+static bool wl_init_backend(uint32_t pw, uint32_t ph, uint8_t *fb_map[2], uint64_t fb_size[2]) {
+    g_wldpy = wl_display_connect(NULL);
+    if (!g_wldpy) return false;
+    struct wl_registry *reg = wl_display_get_registry(g_wldpy);
+    wl_registry_add_listener(reg, &g_wlr_l, NULL);
+    wl_display_roundtrip(g_wldpy);
+    wl_display_roundtrip(g_wldpy);
+    if (!g_wlcomp || !g_wlshm || !g_wlls) return false;
+    g_wlsurf = wl_compositor_create_surface(g_wlcomp);
+    g_wllsurf = zwlr_layer_shell_v1_get_layer_surface(g_wlls, g_wlsurf, NULL, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "m21-liquid-os");
+    zwlr_layer_surface_v1_set_anchor(g_wllsurf, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+    zwlr_layer_surface_v1_set_exclusive_zone(g_wllsurf, -1);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(g_wllsurf, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+    zwlr_layer_surface_v1_add_listener(g_wllsurf, &g_wlls_l, NULL);
+    wl_surface_commit(g_wlsurf);
+    wl_display_roundtrip(g_wldpy);
+    for (int b = 0; b < 2; b++) {
+        size_t sz = (size_t)pw * (size_t)ph * 4;
+        int fd = memfd_create("m21-los-shm", MFD_CLOEXEC);
+        if (fd < 0 || ftruncate(fd, (off_t)sz) < 0) return false;
+        fb_map[b] = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (fb_map[b] == MAP_FAILED) return false;
+        fb_size[b] = sz;
+        struct wl_shm_pool *pool = wl_shm_create_pool(g_wlshm, fd, (int)sz);
+        g_wlbuf[b] = wl_shm_pool_create_buffer(pool, 0, (int)pw, (int)ph, (int)(pw * 4), WL_SHM_FORMAT_XRGB8888);
+        wl_shm_pool_destroy(pool);
+        close(fd);
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "--self-test") == 0) return run_self_test();
     signal(SIGINT, on_sig); signal(SIGTERM, on_sig);
 
-    int kms_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
-    if (kms_fd < 0) return 1;
-    drmSetMaster(kms_fd);
-    drmModeRes *res = drmModeGetResources(kms_fd);
-    if (!res) return 1;
+    bool wl_mode = (getenv("WAYLAND_DISPLAY") != NULL);
+    int kms_fd = -1;
+    drmModeRes *res = NULL;
     drmModeConnector *conn = NULL;
-    for (int i = 0; i < res->count_connectors; i++) {
-        conn = drmModeGetConnector(kms_fd, res->connectors[i]);
-        if (conn && conn->connection == DRM_MODE_CONNECTED && conn->count_modes > 0) break;
-        if (conn) { drmModeFreeConnector(conn); conn = NULL; }
-    }
-    if (!conn) return 1;
-
-    drmModeModeInfo mode = conn->modes[0];
-    uint32_t phys_w = mode.hdisplay, phys_h = mode.vdisplay, crtc_id = res->crtcs[0];
+    drmModeModeInfo mode; memset(&mode, 0, sizeof(mode));
+    uint32_t phys_w = 1080, phys_h = 2340, crtc_id = 0;
     uint32_t fb_id[2] = {0, 0}; uint64_t fb_size[2] = {0, 0}; uint8_t *fb_map[2] = {NULL, NULL};
-    for (int b = 0; b < 2; b++) {
-        struct drm_mode_create_dumb creq = {0};
-        creq.width = phys_w; creq.height = phys_h; creq.bpp = 32;
-        if (drmIoctl(kms_fd, DRM_IOCTL_MODE_CREATE_DUMB, &creq) < 0) return 1;
-        fb_size[b] = creq.size;
-        if (drmModeAddFB(kms_fd, phys_w, phys_h, 24, 32, creq.pitch, creq.handle, &fb_id[b]) < 0) return 1;
-        struct drm_mode_map_dumb mreq = {0}; mreq.handle = creq.handle;
-        if (drmIoctl(kms_fd, DRM_IOCTL_MODE_MAP_DUMB, &mreq) < 0) return 1;
-        fb_map[b] = mmap(0, creq.size, PROT_READ | PROT_WRITE, MAP_SHARED, kms_fd, mreq.offset);
-        if (fb_map[b] == MAP_FAILED) return 1;
+    if (wl_mode) {
+        signal(SIGCHLD, SIG_IGN);
+        if (!wl_init_backend(phys_w, phys_h, fb_map, fb_size)) return 1;
+    } else {
+        kms_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+        if (kms_fd < 0) return 1;
+        drmSetMaster(kms_fd);
+        res = drmModeGetResources(kms_fd);
+        if (!res) return 1;
+        for (int i = 0; i < res->count_connectors; i++) {
+            conn = drmModeGetConnector(kms_fd, res->connectors[i]);
+            if (conn && conn->connection == DRM_MODE_CONNECTED && conn->count_modes > 0) break;
+            if (conn) { drmModeFreeConnector(conn); conn = NULL; }
+        }
+        if (!conn) return 1;
+        mode = conn->modes[0];
+        phys_w = mode.hdisplay; phys_h = mode.vdisplay; crtc_id = res->crtcs[0];
+        for (int b = 0; b < 2; b++) {
+            struct drm_mode_create_dumb creq = {0};
+            creq.width = phys_w; creq.height = phys_h; creq.bpp = 32;
+            if (drmIoctl(kms_fd, DRM_IOCTL_MODE_CREATE_DUMB, &creq) < 0) return 1;
+            fb_size[b] = creq.size;
+            if (drmModeAddFB(kms_fd, phys_w, phys_h, 24, 32, creq.pitch, creq.handle, &fb_id[b]) < 0) return 1;
+            struct drm_mode_map_dumb mreq = {0}; mreq.handle = creq.handle;
+            if (drmIoctl(kms_fd, DRM_IOCTL_MODE_MAP_DUMB, &mreq) < 0) return 1;
+            fb_map[b] = mmap(0, creq.size, PROT_READ | PROT_WRITE, MAP_SHARED, kms_fd, mreq.offset);
+            if (fb_map[b] == MAP_FAILED) return 1;
+        }
     }
 
     int gpu_fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
@@ -1361,7 +1508,7 @@ int main(int argc, char **argv) {
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     struct libevdev *tdev = NULL;
-    int tfd = open_touch_device(&tdev);
+    int tfd = wl_mode ? -1 : open_touch_device(&tdev);
     struct libevdev *pdev = NULL;
     int pfd = open_power_device(&pdev);
     bool pwr_held = false;
@@ -1385,10 +1532,15 @@ int main(int argc, char **argv) {
         prev_ms = frame_start;
 
         if (st.pending_real_cmd[0]) {
-            drmDropMaster(kms_fd);
-            int rc = system(st.pending_real_cmd);
-            (void)rc;
-            drmSetMaster(kms_fd);
+            if (wl_mode) {
+                pid_t cp = fork();
+                if (cp == 0) { setsid(); execl("/bin/sh", "sh", "-c", st.pending_real_cmd, (char *)NULL); _exit(127); }
+            } else {
+                drmDropMaster(kms_fd);
+                int rc = system(st.pending_real_cmd);
+                (void)rc;
+                drmSetMaster(kms_fd);
+            }
             st.pending_real_cmd[0] = '\0';
             st.last_input_ms = now_ms();
         }
@@ -1413,9 +1565,15 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (tdev) {
+        if (wl_mode && g_wldpy) {
+            wl_display_dispatch_pending(g_wldpy);
+            wl_display_flush(g_wldpy);
+            struct pollfd pfd = { .fd = wl_display_get_fd(g_wldpy), .events = POLLIN };
+            if (poll(&pfd, 1, 0) > 0) wl_display_dispatch(g_wldpy);
+        }
+        if (tdev || wl_mode) {
             struct input_event ev;
-            while (libevdev_next_event(tdev, LIBEVDEV_READ_FLAG_NORMAL, &ev) == LIBEVDEV_READ_STATUS_SUCCESS) {
+            while (wl_mode ? wlev_pop(&ev) : (libevdev_next_event(tdev, LIBEVDEV_READ_FLAG_NORMAL, &ev) == LIBEVDEV_READ_STATUS_SUCCESS)) {
                 if (ev.type == EV_ABS) {
                     if (ev.code == ABS_MT_POSITION_X || ev.code == ABS_X) raw_x = ev.value;
                     if (ev.code == ABS_MT_POSITION_Y || ev.code == ABS_Y) raw_y = ev.value;
@@ -1711,8 +1869,16 @@ int main(int argc, char **argv) {
 
         glFinish();
         glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
-        drmModeSetCrtc(kms_fd, crtc_id, fb_id[cur_fb], 0, 0, &conn->connector_id, 1, &mode);
-        drmModeDirtyFB(kms_fd, fb_id[cur_fb], NULL, 0);
+        if (wl_mode) {
+            wl_surface_set_buffer_transform(g_wlsurf, WL_OUTPUT_TRANSFORM_270);
+            wl_surface_attach(g_wlsurf, g_wlbuf[cur_fb], 0, 0);
+            wl_surface_damage_buffer(g_wlsurf, 0, 0, (int32_t)phys_w, (int32_t)phys_h);
+            wl_surface_commit(g_wlsurf);
+            wl_display_flush(g_wldpy);
+        } else {
+            drmModeSetCrtc(kms_fd, crtc_id, fb_id[cur_fb], 0, 0, &conn->connector_id, 1, &mode);
+            drmModeDirtyFB(kms_fd, fb_id[cur_fb], NULL, 0);
+        }
         cur_fb ^= 1;
 
         uint64_t spent = now_ms() - frame_start;
