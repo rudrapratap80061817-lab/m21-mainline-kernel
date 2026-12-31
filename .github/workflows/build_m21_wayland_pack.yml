@@ -1,0 +1,44 @@
+name: Build M21 Wayland Display Pack (ARM64)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build_m21_wayland_pack.yml'
+permissions:
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Offline Wayland + Apps Pack (Arch ARM64)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static binfmt-support libarchive-tools
+          sudo mkdir -p /tmp/alarm
+          curl -fsSL http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | sudo bsdtar -xpf - -C /tmp/alarm
+          sudo cp /usr/bin/qemu-aarch64-static /tmp/alarm/usr/bin/
+          sudo cp /etc/resolv.conf /tmp/alarm/etc/resolv.conf
+          sudo mount --bind /dev /tmp/alarm/dev
+          sudo mount -t proc proc /tmp/alarm/proc
+          sudo mount -t sysfs sys /tmp/alarm/sys
+          sudo chroot /tmp/alarm /bin/bash -euo pipefail -c '
+            sed -i "s/^CheckSpace/#CheckSpace/" /etc/pacman.conf
+            pacman-key --init
+            pacman-key --populate archlinuxarm
+            find /usr /etc -mindepth 1 \( -type f -o -type l \) | sed "s|^/||" | sort > /tmp/before.txt
+            pacman -Sy --noconfirm --overwrite "*" cage thunar mousepad seatd ttf-dejavu
+            mkdir -p /etc/systemd/system/multi-user.target.wants
+            ln -sf /usr/lib/systemd/system/seatd.service /etc/systemd/system/multi-user.target.wants/seatd.service
+            find /usr /etc -mindepth 1 \( -type f -o -type l \) | sed "s|^/||" | sort > /tmp/after.txt
+            comm -13 /tmp/before.txt /tmp/after.txt > /tmp/new_files.txt
+            tar -czf /m21-wayland-pack.tar.gz -C / --no-recursion -T /tmp/new_files.txt
+            ls -lh /m21-wayland-pack.tar.gz
+          '
+          sudo cp /tmp/alarm/m21-wayland-pack.tar.gz ./m21-wayland-pack.tar.gz
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v-m21-wayland-pack-r${{ github.run_number }}"
+          gh release create "$TAG" ./m21-wayland-pack.tar.gz --title "M21 Wayland Display Pack r${{ github.run_number }}" --notes "Offline cage + seatd + thunar + mousepad + fonts"
