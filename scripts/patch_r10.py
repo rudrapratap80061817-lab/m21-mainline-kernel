@@ -455,7 +455,7 @@ agent_old = '''        if (st.agent_anim > 0.01f) {
 agent_new = '''        if (st.agent_anim > 0.01f) {
             float ax = lerpf(-140.0f, 24.0f, st.agent_anim);
             draw_box(prog_glass, (Rect){ax, 24.0f, 110.0f, 110.0f}, 30.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.agent_anim, 0.0f);
-            draw_vec_glyph(prog_seg, '+', ax + 28.0f, 52.0f, 54.0f, 54.0f, 5.0f, 0.96f, 0.98f, 1.0f, st.agent_anim);
+            draw_vec_glyph(prog_seg, '+', ax + 28.0f, 52.0f, 54.0f, 54.0f, 5.0f, 0.96f, 0.98f, 1.0f, st.agent_anim, -1.0f);
             if (0) {'''
 assert agent_old in code, "missing agent_anim block"
 code = code.replace(agent_old, agent_new, 1)

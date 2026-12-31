@@ -2144,7 +2144,7 @@ int main(int argc, char **argv) {
         if (st.agent_anim > 0.01f) {
             float ax = lerpf(-140.0f, 24.0f, st.agent_anim);
             draw_box(prog_glass, (Rect){ax, 24.0f, 110.0f, 110.0f}, 30.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.agent_anim, 0.0f);
-            draw_vec_glyph(prog_seg, '+', ax + 28.0f, 52.0f, 54.0f, 54.0f, 5.0f, 0.96f, 0.98f, 1.0f, st.agent_anim);
+            draw_vec_glyph(prog_seg, '+', ax + 28.0f, 52.0f, 54.0f, 54.0f, 5.0f, 0.96f, 0.98f, 1.0f, st.agent_anim, -1.0f);
             if (0) {
             float bar_w = 280.0f * ((float)st.agent_pct / 100.0f);
             draw_box(prog_glass, (Rect){ax + 30.0f, 92.0f, bar_w, 12.0f}, 6.0f, 0.24f, 0.88f, 1.0f, 0.92f * st.agent_anim, 2.0f); }
