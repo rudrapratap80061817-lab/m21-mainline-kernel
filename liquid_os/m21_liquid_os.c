@@ -368,12 +368,10 @@ static void init_state(ShellState *st) {
     term_init(st);
 }
 
-static Rect get_desk_shortcut_rect(int idx) {
-    int col = idx / 4;
-    int row = idx % 4;
-    float x = LOGICAL_W - 252.0f + (float)col * 116.0f;
-    float y = 220.0f + (float)row * 118.0f;
-    return (Rect){x, y, 92.0f, 92.0f};
+static Rect get_desk_shortcut_rect(int i) {
+    int col = i / 4;
+    int row = i % 4;
+    return (Rect){ 136.0f + col * 176.0f, 152.0f + row * 194.0f, 132.0f, 132.0f };
 }
 
 static Rect get_appbar_icon_rect(int idx, float scroll) {
@@ -395,17 +393,27 @@ static void clamp_switcher_camera(ShellState *st) {
 
 static void add_new_desktop(ShellState *st) {
     if (st->desk_count >= MAX_DESKS) return;
-    static const int extra_xy[11][2] = {
-        {1,-1}, {1,1}, {-1,1}, {-1,-1}, {2,0}, {-2,0}, {0,2}, {0,-2}, {2,-1}, {2,1}, {-2,-1}
+    static const int slots[16][2] = {
+        {0,0}, {1,0}, {0,1}, {-1,0}, {0,-1},
+        {1,-1}, {1,1}, {-1,1}, {-1,-1},
+        {2,0}, {-2,0}, {0,2}, {0,-2},
+        {2,-1}, {2,1}, {-2,-1}
     };
-    int k = st->desk_count - 5;
-    int gx = (k >= 0 && k < 11) ? extra_xy[k][0] : (k - 7);
-    int gy = (k >= 0 && k < 11) ? extra_xy[k][1] : 0;
-    st->desks[st->desk_count].gx = gx;
-    st->desks[st->desk_count].gy = gy;
-    st->desks[st->desk_count].left_cnt = 0;
-    st->desks[st->desk_count].right_cnt = 0;
+    int gx = 0, gy = 0;
+    for (int sl = 0; sl < 16; sl++) {
+        bool used = false;
+        for (int d = 0; d < st->desk_count; d++) {
+            if (st->desks[d].gx == slots[sl][0] && st->desks[d].gy == slots[sl][1]) { used = true; break; }
+        }
+        if (!used) { gx = slots[sl][0]; gy = slots[sl][1]; break; }
+    }
+    int ni = st->desk_count;
+    st->desks[ni].gx = gx;
+    st->desks[ni].gy = gy;
+    st->desks[ni].left_cnt = 0;
+    st->desks[ni].right_cnt = 0;
     st->desk_count++;
+    st->active_desk = ni;
     st->sw_cam_x = (float)gx;
     st->sw_cam_y = (float)gy;
     clamp_switcher_camera(st);
@@ -1492,7 +1500,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        float sp = clampf(dt * 18.0f, 0.0f, 1.0f);
+        float sp = clampf(dt * 22.0f, 0.0f, 1.0f);
         st.vp_shift = lerpf(st.vp_shift, st.taskbar_open ? TASKBAR_H : 0.0f, sp);
         st.appbar_anim = lerpf(st.appbar_anim, st.appbar_open ? 1.0f : 0.0f, sp);
         st.taskbar_anim = lerpf(st.taskbar_anim, st.taskbar_open ? 1.0f : 0.0f, sp);
@@ -1564,14 +1572,35 @@ int main(int argc, char **argv) {
 
         if (st.sw_morph > 0.01f) {
             draw_box(prog_glass, (Rect){0.0f, 0.0f, LOGICAL_W, LOGICAL_H}, 0.0f, 0.0f, 0.0f, 0.0f, 0.48f * st.sw_morph, 2.0f);
+            static const char *anames[8] = {"TERM","FILES","CHROME","MON","CALC","NOTES","SET","CLK"};
             for (int d = 0; d < st.desk_count; d++) {
                 float cx = LOGICAL_W * 0.5f + ((float)st.desks[d].gx - st.sw_cam_x) * 840.0f;
                 float cy = LOGICAL_H * 0.5f + ((float)st.desks[d].gy - st.sw_cam_y) * 510.0f;
                 float sc = lerpf(1.25f, 1.0f, st.sw_morph);
                 float cw = 680.0f * sc, ch = 400.0f * sc;
-                draw_box(prog_glass, (Rect){cx - cw * 0.5f, cy - ch * 0.5f, cw, ch}, 38.0f, 1.0f, 1.0f, 1.0f, 0.96f * st.sw_morph, 0.0f);
-                char dlbl[16]; snprintf(dlbl, sizeof(dlbl), "DESK %d", d + 1);
-                draw_vec_str_center(prog_seg, dlbl, cx, cy - 18.0f, 22.0f, 34.0f, 8.0f, 3.0f, 0.94f, 0.98f, 1.0f, st.sw_morph, -1.0f);
+                Rect cr = {cx - cw * 0.5f, cy - ch * 0.5f, cw, ch};
+                bool is_act = (d == st.active_desk);
+                draw_box(prog_glass, cr, 38.0f, is_act ? 0.85f : 1.0f, is_act ? 0.96f : 1.0f, 1.0f, (is_act ? 1.0f : 0.90f) * st.sw_morph, 0.0f);
+                char dlbl[24]; snprintf(dlbl, sizeof(dlbl), is_act ? "DESK %d *" : "DESK %d", d + 1);
+                draw_vec_str_center(prog_seg, dlbl, cx, cr.y + 18.0f, 14.0f, 22.0f, 6.0f, 2.6f, is_act ? 0.45f : 0.94f, is_act ? 0.92f : 0.98f, 1.0f, st.sw_morph, -1.0f);
+                int wapps[4]; Rect wrects[4];
+                int wn = compute_tile_rects(&st.desks[d], 0.0f, wapps, wrects);
+                if (wn > 0) {
+                    float px = cr.x + 18.0f, py = cr.y + 52.0f, pw = cr.w - 36.0f, ph = cr.h - 68.0f;
+                    float sx = pw / LOGICAL_W, sy = ph / LOGICAL_H;
+                    for (int wi = 0; wi < wn; wi++) {
+                        Rect mr = { px + wrects[wi].x * sx, py + wrects[wi].y * sy, wrects[wi].w * sx, wrects[wi].h * sy };
+                        draw_box(prog_glass, mr, 16.0f, 0.08f, 0.12f, 0.18f, 0.90f * st.sw_morph, 0.0f);
+                        float isz = fminf(mr.w, mr.h) * 0.46f;
+                        if (isz > 96.0f) isz = 96.0f;
+                        if (isz < 42.0f) isz = 42.0f;
+                        Rect ir = { mr.x + (mr.w - isz) * 0.5f, mr.y + (mr.h - isz) * 0.5f - 14.0f, isz, isz };
+                        draw_app_icon(prog_seg, prog_glass, wapps[wi], ir, st.sw_morph);
+                        draw_vec_str_center(prog_seg, anames[wapps[wi] % 8], mr.x + mr.w * 0.5f, ir.y + ir.h + 8.0f, 11.0f, 16.0f, 4.0f, 2.2f, 0.95f, 0.98f, 1.0f, st.sw_morph, -1.0f);
+                    }
+                } else {
+                    draw_vec_str_center(prog_seg, "EMPTY", cx, cy + 6.0f, 16.0f, 24.0f, 6.0f, 2.4f, 0.72f, 0.80f, 0.88f, 0.75f * st.sw_morph, -1.0f);
+                }
             }
             Rect mb = {LOGICAL_W - 224.0f, 34.0f, 88.0f, 88.0f};
             draw_box(prog_glass, mb, 26.0f, 1.0f, 1.0f, 1.0f, 0.98f * st.sw_morph, 0.0f);
@@ -1666,8 +1695,8 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (st.cur_vis && elapsed >= 2.9f) {
-            draw_box(prog_glass, (Rect){st.cur_x - 7.0f, st.cur_y - 7.0f, 14.0f, 14.0f}, 7.0f, 0.96f, 0.98f, 1.0f, 0.94f, 2.0f);
+        if (st.cur_vis) {
+            draw_box(prog_glass, (Rect){st.cur_x - 16.0f, st.cur_y - 16.0f, 32.0f, 32.0f}, 16.0f, 1.0f, 1.0f, 1.0f, 0.98f, 0.0f);
         }
         if (pwr_held && (frame_start - pwr_down_ms) >= 250) {
             float prog = clampf((float)(frame_start - pwr_down_ms) / 4800.0f, 0.0f, 1.0f);
