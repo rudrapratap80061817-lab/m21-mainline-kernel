@@ -118,13 +118,12 @@ static void draw_rrect(uint32_t *fb, int W, int H, int x, int y, int w, int h, i
     }
 }
 
-/* Clear Apple Liquid Glass tile with specular top-left arc & cyan rim */
+/* Pure Clear 6452.png Apple Liquid Glass tile */
 static void draw_glass_tile(uint32_t *fb, int W, int H, int x, int y, int w, int h, int rad, bool active, float alpha) {
     if (alpha <= 0.01f || w <= 0 || h <= 0) return;
-    uint8_t bg_a = (uint8_t)((active ? 145 : 95) * alpha);
-    if (active) draw_rrect(fb, W, H, x, y, w, h, rad, 56, 189, 248, bg_a);
-    else draw_rrect(fb, W, H, x, y, w, h, rad, 18, 26, 44, bg_a);
-    draw_rrect(fb, W, H, x + 2, y + 2, w - 4, h * 38 / 100, rad > 2 ? rad - 2 : 2, 255, 255, 255, (uint8_t)(52 * alpha));
+    if (active) draw_rrect(fb, W, H, x, y, w, h, rad, 72, 200, 255, (uint8_t)(105 * alpha));
+    else draw_rrect(fb, W, H, x, y, w, h, rad, 240, 248, 255, (uint8_t)(42 * alpha));
+    draw_rrect(fb, W, H, x + 3, y + 2, w - 6, h * 36 / 100, rad > 3 ? rad - 3 : 2, 255, 255, 255, (uint8_t)(64 * alpha));
     int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
     int x1 = x + w > W ? W : x + w, y1 = y + h > H ? H : y + h;
     float fr = (float)rad;
@@ -136,12 +135,12 @@ static void draw_glass_tile(uint32_t *fb, int W, int H, int x, int y, int w, int
             if (py < y + rad) dy = (float)(y + rad - py);
             else if (py >= y + h - rad) dy = (float)(py - (y + h - rad - 1));
             float dist = sqrtf(dx * dx + dy * dy);
-            bool on_edge = (dist >= fr - 1.8f && dist <= fr) ||
+            bool on_edge = (dist >= fr - 1.9f && dist <= fr) ||
                            ((dx == 0) && (py == y || py == y + 1 || py == y + h - 1)) ||
                            ((dy == 0) && (px == x || px == x + 1 || px == x + w - 1));
             if (on_edge) {
-                if (py < y + h / 2) blend_px(&fb[py * W + px], 245, 252, 255, (uint8_t)(175 * alpha));
-                else blend_px(&fb[py * W + px], 125, 211, 252, (uint8_t)(95 * alpha));
+                if (py < y + h / 2) blend_px(&fb[py * W + px], 255, 255, 255, (uint8_t)(215 * alpha));
+                else blend_px(&fb[py * W + px], 180, 228, 255, (uint8_t)(135 * alpha));
             }
         }
     }
@@ -231,65 +230,103 @@ static void draw_text_center(uint32_t *fb, int W, int H, int rx, int ry, int rw,
                             if (px >= 0 && px < W && py >= 0 && py < H)
                                 blend_px(&fb[py * W + px], r, g8, b, a);
                         }
+    }
+}
+
+static void draw_seg(uint32_t *fb, int W, int H, float x0, float y0, float x1, float y1, float th, uint8_t r, uint8_t g8, uint8_t b, uint8_t a) {
+    float dx = x1 - x0, dy = y1 - y0, len = hypotf(dx, dy);
+    int steps = (int)(len * 2.0f) + 1;
+    for (int i = 0; i <= steps; i++) {
+        float t = (float)i / (float)steps;
+        draw_circle(fb, W, H, x0 + dx * t, y0 + dy * t, th * 0.5f, r, g8, b, a);
+    }
+}
+
+static void draw_arc(uint32_t *fb, int W, int H, float cx, float cy, float ro, float ri, float a0, float a1, uint8_t r, uint8_t g8, uint8_t b, uint8_t a) {
+    int x0 = (int)(cx - ro - 1), y0 = (int)(cy - ro - 1), x1 = (int)(cx + ro + 2), y1 = (int)(cy + ro + 2);
+    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > W) x1 = W; if (y1 > H) y1 = H;
+    for (int py = y0; py < y1; py++) {
+        for (int px = x0; px < x1; px++) {
+            float d = hypotf(px - cx, py - cy);
+            if (d <= ro && d >= ri) {
+                float ang = atan2f((float)py - cy, (float)px - cx);
+                bool in = (a0 <= a1) ? (ang >= a0 && ang <= a1) : (ang >= a0 || ang <= a1);
+                if (in) blend_px(&fb[py * W + px], r, g8, b, a);
+            }
+        }
+    }
 }
 
 static void draw_icon(uint32_t *fb, int W, int H, int x, int y, int sz, int kind, float alpha) {
     if (alpha <= 0.01f) return;
-    float cx = x + sz * 0.5f, cy = y + sz * 0.5f, r = sz * 0.31f;
-    uint8_t a245 = (uint8_t)(245 * alpha), a225 = (uint8_t)(225 * alpha);
+    float cx = x + sz * 0.5f, cy = y + sz * 0.5f, r = sz * 0.33f;
+    uint8_t a250 = (uint8_t)(250 * alpha);
     switch (kind) {
         case IC_CHROME:
-            draw_ring(fb, W, H, cx, cy, r, r * 0.52f, 239, 68, 68, a245);
-            draw_circle(fb, W, H, cx + r * 0.38f, cy + r * 0.25f, r * 0.42f, 250, 204, 21, a225);
-            draw_circle(fb, W, H, cx - r * 0.38f, cy + r * 0.25f, r * 0.42f, 34, 197, 94, a225);
-            draw_circle(fb, W, H, cx, cy, r * 0.50f, 255, 255, 255, a245);
-            draw_circle(fb, W, H, cx, cy, r * 0.38f, 56, 189, 248, a245);
+            draw_arc(fb, W, H, cx, cy, r, r * 0.46f, -2.62f, -0.52f, 239, 68, 68, a250);
+            draw_arc(fb, W, H, cx, cy, r, r * 0.46f, -0.52f, 1.57f, 250, 204, 21, a250);
+            draw_arc(fb, W, H, cx, cy, r, r * 0.46f, 1.57f, -2.62f, 34, 197, 94, a250);
+            draw_circle(fb, W, H, cx, cy, r * 0.48f, 255, 255, 255, a250);
+            draw_circle(fb, W, H, cx, cy, r * 0.35f, 56, 189, 248, a250);
             break;
         case IC_FILES:
-            draw_rrect(fb, W, H, (int)(cx - r), (int)(cy - r * 0.7f), (int)(r * 0.9f), (int)(r * 0.5f), 4, 245, 158, 11, a245);
-            draw_rrect(fb, W, H, (int)(cx - r), (int)(cy - r * 0.4f), (int)(r * 2.0f), (int)(r * 1.35f), 6, 251, 191, 36, a245);
-            draw_rrect(fb, W, H, (int)(cx - r * 0.85f), (int)(cy - r * 0.1f), (int)(r * 1.7f), (int)(r * 0.22f), 2, 255, 255, 255, (uint8_t)(120 * alpha));
+            draw_rrect(fb, W, H, (int)(cx - r), (int)(cy - r * 0.72f), (int)(r * 0.92f), (int)(r * 0.52f), 4, 245, 158, 11, a250);
+            draw_rrect(fb, W, H, (int)(cx - r), (int)(cy - r * 0.42f), (int)(r * 2.0f), (int)(r * 1.38f), 7, 251, 191, 36, a250);
+            draw_rrect(fb, W, H, (int)(cx - r * 0.86f), (int)(cy - r * 0.14f), (int)(r * 1.72f), 3, 1, 255, 255, 255, (uint8_t)(165 * alpha));
             break;
         case IC_NOTES:
-            draw_rrect(fb, W, H, (int)(cx - r * 0.78f), (int)(cy - r * 0.95f), (int)(r * 1.56f), (int)(r * 1.9f), 6, 52, 211, 153, a245);
+            draw_rrect(fb, W, H, (int)(cx - r * 0.78f), (int)(cy - r * 0.95f), (int)(r * 1.56f), (int)(r * 1.9f), 7, 52, 211, 153, a250);
             for (int k = 0; k < 3; k++)
-                draw_rrect(fb, W, H, (int)(cx - r * 0.48f), (int)(cy - r * 0.45f + k * r * 0.42f), (int)(r * 0.96f), 3, 1, 255, 255, 255, a245);
+                draw_rrect(fb, W, H, (int)(cx - r * 0.48f), (int)(cy - r * 0.46f + k * r * 0.44f), (int)(r * 0.96f), 3, 1, 255, 255, 255, a250);
             break;
         case IC_TERM:
-            draw_rrect(fb, W, H, (int)(cx - r), (int)(cy - r * 0.82f), (int)(r * 2.0f), (int)(r * 1.64f), 7, 15, 23, 42, a245);
-            draw_text_center(fb, W, H, x, y, sz, sz, ">", sz > 72 ? 3 : 2, 56, 239, 125, alpha);
+            draw_rrect(fb, W, H, (int)(cx - r), (int)(cy - r * 0.82f), (int)(r * 2.0f), (int)(r * 1.64f), 8, 15, 23, 42, (uint8_t)(215 * alpha));
+            draw_seg(fb, W, H, cx - r * 0.52f, cy - r * 0.30f, cx - r * 0.10f, cy, 3.2f, 56, 239, 125, a250);
+            draw_seg(fb, W, H, cx - r * 0.10f, cy, cx - r * 0.52f, cy + r * 0.30f, 3.2f, 56, 239, 125, a250);
+            draw_seg(fb, W, H, cx + r * 0.08f, cy + r * 0.32f, cx + r * 0.56f, cy + r * 0.32f, 3.2f, 226, 232, 240, a250);
             break;
         case IC_APPS: {
             int s = (int)(r * 0.72f), gap = (int)(r * 0.24f);
-            draw_rrect(fb, W, H, (int)(cx - s - gap/2), (int)(cy - s - gap/2), s, s, 4, 76, 201, 255, a245);
-            draw_rrect(fb, W, H, (int)(cx + gap/2), (int)(cy - s - gap/2), s, s, 4, 167, 139, 250, a245);
-            draw_rrect(fb, W, H, (int)(cx - s - gap/2), (int)(cy + gap/2), s, s, 4, 52, 211, 153, a245);
-            draw_rrect(fb, W, H, (int)(cx + gap/2), (int)(cy + gap/2), s, s, 4, 251, 191, 36, a245);
+            draw_rrect(fb, W, H, (int)(cx - s - gap/2), (int)(cy - s - gap/2), s, s, 5, 76, 201, 255, a250);
+            draw_rrect(fb, W, H, (int)(cx + gap/2), (int)(cy - s - gap/2), s, s, 5, 167, 139, 250, a250);
+            draw_rrect(fb, W, H, (int)(cx - s - gap/2), (int)(cy + gap/2), s, s, 5, 52, 211, 153, a250);
+            draw_rrect(fb, W, H, (int)(cx + gap/2), (int)(cy + gap/2), s, s, 5, 251, 191, 36, a250);
             break;
         }
-        case IC_WIFI:
-            draw_ring(fb, W, H, cx, cy + r * 0.35f, r * 0.95f, r * 0.74f, g.wifi_on ? 56 : 148, g.wifi_on ? 189 : 163, g.wifi_on ? 248 : 184, a245);
-            draw_ring(fb, W, H, cx, cy + r * 0.35f, r * 0.58f, r * 0.38f, g.wifi_on ? 125 : 148, g.wifi_on ? 211 : 163, g.wifi_on ? 252 : 184, a245);
-            draw_circle(fb, W, H, cx, cy + r * 0.35f, r * 0.22f, 255, 255, 255, a245);
+        case IC_WIFI: {
+            uint8_t wr = g.wifi_on ? 56 : 160, wg = g.wifi_on ? 195 : 174, wb = g.wifi_on ? 255 : 192;
+            draw_arc(fb, W, H, cx, cy + r * 0.52f, r * 1.10f, r * 0.88f, -2.36f, -0.78f, wr, wg, wb, a250);
+            draw_arc(fb, W, H, cx, cy + r * 0.52f, r * 0.72f, r * 0.52f, -2.36f, -0.78f, wr, wg, wb, a250);
+            draw_circle(fb, W, H, cx, cy + r * 0.45f, r * 0.22f, 255, 255, 255, a250);
             break;
+        }
         case IC_BT:
-            draw_circle(fb, W, H, cx, cy, r * 0.85f, g.bt_on ? 59 : 100, g.bt_on ? 130 : 116, g.bt_on ? 246 : 139, a245);
-            draw_text_center(fb, W, H, x, y, sz, sz, "B", sz > 72 ? 3 : 2, 255, 255, 255, alpha);
+            draw_circle(fb, W, H, cx, cy, r * 0.90f, g.bt_on ? 59 : 100, g.bt_on ? 130 : 116, g.bt_on ? 246 : 139, (uint8_t)(210 * alpha));
+            draw_seg(fb, W, H, cx, cy - r * 0.56f, cx, cy + r * 0.56f, 2.8f, 255, 255, 255, a250);
+            draw_seg(fb, W, H, cx, cy - r * 0.56f, cx + r * 0.36f, cy - r * 0.24f, 2.6f, 255, 255, 255, a250);
+            draw_seg(fb, W, H, cx + r * 0.36f, cy - r * 0.24f, cx - r * 0.32f, cy + r * 0.26f, 2.6f, 255, 255, 255, a250);
+            draw_seg(fb, W, H, cx, cy + r * 0.56f, cx + r * 0.36f, cy + r * 0.24f, 2.6f, 255, 255, 255, a250);
+            draw_seg(fb, W, H, cx + r * 0.36f, cy + r * 0.24f, cx - r * 0.32f, cy - r * 0.26f, 2.6f, 255, 255, 255, a250);
             break;
         case IC_TORCH:
-            draw_circle(fb, W, H, cx, cy, r * 0.82f, g.torch_on ? 250 : 148, g.torch_on ? 204 : 163, g.torch_on ? 21 : 184, a245);
-            draw_circle(fb, W, H, cx, cy, r * 0.40f, 255, 255, 255, g.torch_on ? a245 : (uint8_t)(140 * alpha));
+            if (g.torch_on) draw_circle(fb, W, H, cx, cy - r * 0.45f, r * 0.55f, 250, 204, 21, (uint8_t)(165 * alpha));
+            draw_rrect(fb, W, H, (int)(cx - r * 0.26f), (int)(cy - r * 0.15f), (int)(r * 0.52f), (int)(r * 1.05f), 4, 226, 232, 240, a250);
+            draw_rrect(fb, W, H, (int)(cx - r * 0.44f), (int)(cy - r * 0.55f), (int)(r * 0.88f), (int)(r * 0.44f), 4, g.torch_on ? 250 : 148, g.torch_on ? 204 : 163, g.torch_on ? 21 : 184, a250);
             break;
         case IC_POWER:
-            draw_ring(fb, W, H, cx, cy, r * 0.85f, r * 0.56f, 248, 113, 113, a245);
-            draw_rrect(fb, W, H, (int)(cx - 2), (int)(cy - r * 0.98f), 4, (int)(r * 0.95f), 2, 255, 255, 255, a245);
+            draw_arc(fb, W, H, cx, cy + r * 0.06f, r * 0.85f, r * 0.58f, -1.05f, -2.09f, 248, 113, 113, a250);
+            draw_rrect(fb, W, H, (int)(cx - 2), (int)(cy - r * 0.92f), 4, (int)(r * 0.85f), 2, 255, 255, 255, a250);
             break;
         case IC_KB:
-            draw_rrect(fb, W, H, (int)(cx - r), (int)(cy - r * 0.65f), (int)(r * 2.0f), (int)(r * 1.3f), 5, 192, 132, 252, a245);
-            draw_rrect(fb, W, H, (int)(cx - r * 0.55f), (int)(cy + r * 0.2f), (int)(r * 1.1f), 4, 2, 255, 255, 255, a245);
+            draw_rrect(fb, W, H, (int)(cx - r), (int)(cy - r * 0.66f), (int)(r * 2.0f), (int)(r * 1.32f), 6, 192, 132, 252, (uint8_t)(220 * alpha));
+            for (int kr = 0; kr < 2; kr++)
+                for (int kc = 0; kc < 4; kc++)
+                    draw_rrect(fb, W, H, (int)(cx - r * 0.76f + kc * r * 0.40f), (int)(cy - r * 0.44f + kr * r * 0.34f), (int)(r * 0.28f), (int)(r * 0.22f), 2, 255, 255, 255, a250);
+            draw_rrect(fb, W, H, (int)(cx - r * 0.52f), (int)(cy + r * 0.26f), (int)(r * 1.04f), (int)(r * 0.20f), 2, 255, 255, 255, a250);
             break;
         case IC_HIDE:
-            draw_text_center(fb, W, H, x, y, sz, sz, "<", 2, 226, 232, 240, alpha);
+            draw_seg(fb, W, H, cx + r * 0.25f, cy - r * 0.45f, cx - r * 0.25f, cy, 3.0f, 240, 248, 255, a250);
+            draw_seg(fb, W, H, cx - r * 0.25f, cy, cx + r * 0.25f, cy + r * 0.45f, 3.0f, 240, 248, 255, a250);
             break;
     }
 }
