@@ -413,7 +413,6 @@ static void add_new_desktop(ShellState *st) {
     st->desks[ni].left_cnt = 0;
     st->desks[ni].right_cnt = 0;
     st->desk_count++;
-    st->active_desk = ni;
     st->sw_cam_x = (float)gx;
     st->sw_cam_y = (float)gy;
     clamp_switcher_camera(st);
