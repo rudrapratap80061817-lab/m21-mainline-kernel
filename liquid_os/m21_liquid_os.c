@@ -132,6 +132,13 @@ typedef struct {
     uint64_t last_input_ms;
     char pending_real_cmd[512];
 } ShellState;
+static struct zwp_virtual_keyboard_v1 *g_wlvk = NULL;
+static bool g_hud_dirty = true;
+static void wl_vk_combo(uint32_t mods, uint32_t keycode);
+static void wl_goto_desktop(int d);
+static void wl_vk_send_char(char ch);
+static bool wl_toggle_or_focus_app(int app_idx);
+
 
 static volatile sig_atomic_t g_quit = 0;
 static void on_sig(int s) { (void)s; g_quit = 1; }
@@ -1336,11 +1343,9 @@ static struct zwlr_layer_surface_v1 *g_hudlsurf = NULL;
 static struct wl_buffer *g_hudbuf[2] = {NULL, NULL};
 static uint8_t *g_hudmap[2] = {NULL, NULL};
 static bool g_bg_drawn = false;
-static bool g_hud_dirty = true;
 static uint32_t g_last_input_region_hash = 0;
 
 static struct zwp_virtual_keyboard_manager_v1 *g_vk_mgr = NULL;
-static struct zwp_virtual_keyboard_v1 *g_wlvk = NULL;
 static struct zwlr_foreign_toplevel_manager_v1 *g_ft_mgr = NULL;
 
 typedef struct {

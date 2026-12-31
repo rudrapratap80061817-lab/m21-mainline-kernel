@@ -16,6 +16,14 @@ assert inc_anchor in code, "missing layer-shell include"
 code = code.replace(inc_anchor, inc_add, 1)
 
 # 2. Add Virtual Keyboard, Foreign Toplevel, Dual-Layer HUD globals right after g_wl_py
+code = code.replace("} ShellState;", """} ShellState;
+static struct zwp_virtual_keyboard_v1 *g_wlvk = NULL;
+static bool g_hud_dirty = true;
+static void wl_vk_combo(uint32_t mods, uint32_t keycode);
+static void wl_goto_desktop(int d);
+static void wl_vk_send_char(char ch);
+static bool wl_toggle_or_focus_app(int app_idx);
+""", 1)
 glob_anchor = "static double g_wl_px = 0, g_wl_py = 0;"
 assert glob_anchor in code, "missing g_wl_py"
 r7_helpers = glob_anchor + r'''
@@ -24,11 +32,9 @@ static struct zwlr_layer_surface_v1 *g_hudlsurf = NULL;
 static struct wl_buffer *g_hudbuf[2] = {NULL, NULL};
 static uint8_t *g_hudmap[2] = {NULL, NULL};
 static bool g_bg_drawn = false;
-static bool g_hud_dirty = true;
 static uint32_t g_last_input_region_hash = 0;
 
 static struct zwp_virtual_keyboard_manager_v1 *g_vk_mgr = NULL;
-static struct zwp_virtual_keyboard_v1 *g_wlvk = NULL;
 static struct zwlr_foreign_toplevel_manager_v1 *g_ft_mgr = NULL;
 
 typedef struct {
