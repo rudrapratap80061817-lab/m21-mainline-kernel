@@ -139,6 +139,7 @@ static void wl_vk_combo(uint32_t mods, uint32_t keycode);
 static void wl_goto_desktop(int d);
 static void wl_vk_send_char(char ch);
 static bool wl_toggle_or_focus_app(int app_idx);
+static void wl_snap_app(int app_idx, int side);
 
 
 static volatile sig_atomic_t g_quit = 0;
@@ -1600,15 +1601,32 @@ static bool wl_toggle_or_focus_app(int app_idx) {
     return false;
 }
 
+
+static void wl_snap_app(int app_idx, int side) {
+    if (!g_wldpy || !g_wlseat) return;
+    for (int i = 0; i < 32; i++) {
+        if (g_tops[i].active && g_tops[i].app_idx == app_idx && g_tops[i].h && (!g_st_ptr || g_tops[i].desk_idx == g_st_ptr->active_desk)) {
+            g_tops[i].user_min = false;
+            if (g_tops[i].minimized) zwlr_foreign_toplevel_handle_v1_unset_minimized(g_tops[i].h);
+            zwlr_foreign_toplevel_handle_v1_activate(g_tops[i].h, g_wlseat);
+            wl_display_flush(g_wldpy);
+            usleep(65000);
+            wl_vk_combo(64, side == 0 ? 105u : 106u);
+            g_hud_dirty = true;
+            return;
+        }
+    }
+}
+
 static void wl_update_hud_input_region(ShellState *st, bool booting) {
     if (!g_wlcomp || !g_hudsurf) return;
     uint32_t h = (booting ? 1u : 0u) | (st->switcher_open ? 2u : 0u) | (st->kbd_open ? 4u : 0u) |
                  (st->cpe_open ? 8u : 0u) | (st->appbar_open ? 16u : 0u) | (st->taskbar_open ? 32u : 0u) |
-                 (st->agent_open ? 64u : 0u) | ((uint32_t)g_wl_w << 8);
+                 (st->agent_open ? 64u : 0u) | (st->drag_split_active ? 128u : 0u) | ((uint32_t)g_wl_w << 8);
     if (h == g_last_input_region_hash) return;
     g_last_input_region_hash = h;
     struct wl_region *reg = wl_compositor_create_region(g_wlcomp);
-    if (booting || st->switcher_open) {
+    if (booting || st->switcher_open || st->drag_split_active) {
         wl_region_add(reg, 0, 0, g_wl_w, g_wl_h);
     } else {
         wl_region_add(reg, 0, 60, 24, g_wl_h - 120);
@@ -1967,7 +1985,7 @@ int main(int argc, char **argv) {
                         }
                     } else if (ev.value == 0) {
                         if (st.drag_split_active) {
-                            desk_drop_split(&st, st.drag_app_idx, st.hover_side, st.hover_slot);
+                            desk_drop_split(&st, st.drag_app_idx, st.hover_side, st.hover_slot); if (wl_mode) wl_snap_app(st.drag_app_idx, st.hover_side);
                             st.drag_split_active = false; st.drag_app_idx = -1;
                         } else if (!st.edge_consumed && !st.sw_dragged && hypotf(st.tx - st.td_x, st.ty - st.td_y) < 26.0f) {
                             handle_tap(&st, st.tx, st.ty);
@@ -2026,6 +2044,37 @@ int main(int argc, char **argv) {
             }
         }
 
+        if (wl_mode) {
+            if (!g_bg_drawn) {
+                glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
+                wl_surface_set_buffer_transform(g_wlsurf, WL_OUTPUT_TRANSFORM_270);
+                wl_surface_set_buffer_scale(g_wlsurf, 1);
+                wl_surface_attach(g_wlsurf, g_wlbuf[cur_fb], 0, 0);
+                wl_surface_damage_buffer(g_wlsurf, 0, 0, (int32_t)phys_w, (int32_t)phys_h);
+                wl_surface_commit(g_wlsurf);
+                g_bg_drawn = true;
+            }
+            bool anim_busy = (elapsed < 3.0f) || st.touch_down ||
+                (fabsf(st.appbar_anim - (st.appbar_open ? 1.0f : 0.0f)) > 0.005f) ||
+                (fabsf(st.taskbar_anim - (st.taskbar_open ? 1.0f : 0.0f)) > 0.005f) ||
+                (fabsf(st.cpe_anim - (st.cpe_open ? 1.0f : 0.0f)) > 0.005f) ||
+                (fabsf(st.kbd_anim - (st.kbd_open ? 1.0f : 0.0f)) > 0.005f) ||
+                (fabsf(st.agent_anim - (st.agent_open ? 1.0f : 0.0f)) > 0.005f) ||
+                (fabsf(st.sw_morph - (st.switcher_open ? 1.0f : 0.0f)) > 0.005f) ||
+                (fabsf(st.split_overlay_anim - (st.drag_split_active ? 1.0f : 0.0f)) > 0.005f);
+            wl_update_hud_input_region(&st, elapsed < 2.95f);
+            if (!anim_busy && !g_hud_dirty) {
+                wl_display_flush(g_wldpy);
+                struct pollfd pfd = { wl_display_get_fd(g_wldpy), POLLIN, 0 };
+                poll(&pfd, 1, 25);
+                continue;
+            }
+            g_hud_dirty = false;
+            glViewport(0, 0, (GLsizei)(phys_w / 2), (GLsizei)(phys_h / 2));
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
         if (st.split_overlay_anim > 0.01f) {
             float vh = LOGICAL_H - st.vp_shift;
             draw_box(prog_glass, (Rect){0.0f, 0.0f, LOGICAL_W, vh}, 0.0f, 0.0f, 0.0f, 0.0f, 0.86f * st.split_overlay_anim, 2.0f);
@@ -2053,36 +2102,6 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (wl_mode) {
-            if (!g_bg_drawn) {
-                glReadPixels(0, 0, (GLsizei)phys_w, (GLsizei)phys_h, GL_RGBA, GL_UNSIGNED_BYTE, fb_map[cur_fb]);
-                wl_surface_set_buffer_transform(g_wlsurf, WL_OUTPUT_TRANSFORM_270);
-                wl_surface_set_buffer_scale(g_wlsurf, 1);
-                wl_surface_attach(g_wlsurf, g_wlbuf[cur_fb], 0, 0);
-                wl_surface_damage_buffer(g_wlsurf, 0, 0, (int32_t)phys_w, (int32_t)phys_h);
-                wl_surface_commit(g_wlsurf);
-                g_bg_drawn = true;
-            }
-            bool anim_busy = (elapsed < 3.0f) || st.touch_down ||
-                (fabsf(st.appbar_anim - (st.appbar_open ? 1.0f : 0.0f)) > 0.005f) ||
-                (fabsf(st.taskbar_anim - (st.taskbar_open ? 1.0f : 0.0f)) > 0.005f) ||
-                (fabsf(st.cpe_anim - (st.cpe_open ? 1.0f : 0.0f)) > 0.005f) ||
-                (fabsf(st.kbd_anim - (st.kbd_open ? 1.0f : 0.0f)) > 0.005f) ||
-                (fabsf(st.agent_anim - (st.agent_open ? 1.0f : 0.0f)) > 0.005f) ||
-                (fabsf(st.sw_morph - (st.switcher_open ? 1.0f : 0.0f)) > 0.005f);
-            wl_update_hud_input_region(&st, elapsed < 2.95f);
-            if (!anim_busy && !g_hud_dirty) {
-                wl_display_flush(g_wldpy);
-                struct pollfd pfd = { wl_display_get_fd(g_wldpy), POLLIN, 0 };
-                poll(&pfd, 1, 25);
-                continue;
-            }
-            g_hud_dirty = false;
-            glViewport(0, 0, (GLsizei)(phys_w / 2), (GLsizei)(phys_h / 2));
-            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-            glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
-        }
         if (st.sw_morph > 0.01f) {
             draw_box(prog_glass, (Rect){0.0f, 0.0f, LOGICAL_W, LOGICAL_H}, 0.0f, 0.0f, 0.0f, 0.0f, 0.48f * st.sw_morph, 2.0f);
             static const char *anames[8] = {"TERM","FILES","CHROME","MON","WIFI","BT","AUDIO","APPS"};

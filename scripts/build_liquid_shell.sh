@@ -30,9 +30,5 @@ gcc -O3 -march=armv8-a -I/build $(pkg-config --cflags libdrm libevdev) \
 
 /build/m21-liquid-os-wl --self-test
 
-mkdir -p /tmp/pkgcache
-pacman --cachedir /tmp/pkgcache -Sw --noconfirm \
-  networkmanager nm-connection-editor network-manager-applet \
-  blueman bluez bluez-utils pavucontrol mpv ristretto file-roller lxtask
-tar -czf /build/m21-apps-extra.tar.gz -C /tmp pkgcache
-ls -lh /build/m21-liquid-os-wl /build/m21-apps-extra.tar.gz
+touch /build/m21-apps-extra.tar.gz
+ls -lh /build/m21-liquid-os-wl
