@@ -18,7 +18,7 @@ jobs:
           sudo mkdir -p /tmp/alarm
           curl -fsSL http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | sudo bsdtar -xpf - -C /tmp/alarm
           sudo cp /usr/bin/qemu-aarch64-static /tmp/alarm/usr/bin/
-          sudo cp /etc/resolv.conf /tmp/alarm/etc/resolv.conf
+          sudo rm -f /tmp/alarm/etc/resolv.conf && printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" | sudo tee /tmp/alarm/etc/resolv.conf
           sudo mount --bind /dev /tmp/alarm/dev
           sudo mount -t proc proc /tmp/alarm/proc
           sudo mount -t sysfs sys /tmp/alarm/sys
