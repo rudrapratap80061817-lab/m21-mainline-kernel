@@ -28,13 +28,15 @@ jobs:
           sudo mount -t sysfs sys /tmp/alarm/sys
           sudo mkdir -p /tmp/alarm/build
           sudo cp liquid_os/m21_liquid_os.c scripts/build_liquid_shell.sh /tmp/alarm/build/
+          [ -f liquid_shell/virtual-keyboard-unstable-v1.xml ] && sudo cp liquid_shell/virtual-keyboard-unstable-v1.xml /tmp/alarm/build/ || true
           sudo chroot /tmp/alarm /bin/bash /build/build_liquid_shell.sh
           sudo umount /tmp/alarm/sys /tmp/alarm/proc /tmp/alarm/dev || true
-          cp /tmp/alarm/build/m21-liquid-os-wl build_wl/m21-apps-extra.tar.gz ./m21-liquid-os-wl build_wl/m21-apps-extra.tar.gz
-          ls -lh ./m21-liquid-os-wl build_wl/m21-apps-extra.tar.gz
+          cp /tmp/alarm/build/m21-liquid-os-wl ./m21-liquid-os-wl
+          cp /tmp/alarm/build/m21-apps-extra.tar.gz ./m21-apps-extra.tar.gz
+          ls -lh ./m21-liquid-os-wl ./m21-apps-extra.tar.gz
       - name: Publish Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v-m21-liquid-os-wl build_wl/m21-apps-extra.tar.gz-r${{ github.run_number }}"
-          gh release create "$TAG" ./m21-liquid-os-wl build_wl/m21-apps-extra.tar.gz --title "M21 Original Liquid OS Wayland $TAG" --notes "100% Original m21-liquid-os running natively inside Labwc Display Service"
+          TAG="v-m21-liquid-os-wl-r${{ github.run_number }}"
+          gh release create "$TAG" ./m21-liquid-os-wl ./m21-apps-extra.tar.gz --title "M21 Original Liquid OS Wayland $TAG" --notes "Original m21-liquid-os r7: Dual-layer HUD, Real Workspaces, Taskbar Toggle, Max Perf"
